@@ -9,11 +9,7 @@ import (
 )
 
 func TestApplyUpdate(t *testing.T) {
-	tempDir, err := os.MkdirTemp("", "updater-test-*")
-	if err != nil {
-		t.Fatalf("failed to create temp dir: %v", err)
-	}
-	defer os.RemoveAll(tempDir)
+	tempDir := t.TempDir()
 
 	staging := filepath.Join(tempDir, "staging")
 	target := filepath.Join(tempDir, "app-installed")

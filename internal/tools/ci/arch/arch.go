@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -42,7 +43,7 @@ var (
 type Manifest struct {
 	System              SystemInfo             `yaml:"system" json:"system"`
 	Diagrams            DiagramConfig          `yaml:"diagrams" json:"diagrams"`
-	Docs                DocsConfig             `yaml:"docs,omitempty" json:"docs,omitempty"`
+	Docs                DocsConfig             `yaml:"docs,omitempty" json:"docs,omitzero"`
 	ExternalIOAllowlist []ExternalIOAllowEntry `yaml:"external_io_allowlist,omitempty" json:"external_io_allowlist,omitempty"`
 	Actors              []Actor                `yaml:"actors" json:"actors"`
 	Systems             []ExtSystem            `yaml:"systems" json:"systems"`
@@ -872,13 +873,7 @@ func checkToolchainConfig(root string, add func(code, subject, msg, hint string)
 		return nil, err
 	}
 
-	hasIdiomaticGo := false
-	for _, t := range cfg.Settings.IdiomaticVersionFileEnableTools {
-		if t == "go" {
-			hasIdiomaticGo = true
-			break
-		}
-	}
+	hasIdiomaticGo := slices.Contains(cfg.Settings.IdiomaticVersionFileEnableTools, "go")
 	if !hasIdiomaticGo {
 		add("TOOLCHAIN_CONFIG", "mise.toml:settings", `settings.idiomatic_version_file_enable_tools must include "go" so Go version is read from go.mod`, `Add [settings] idiomatic_version_file_enable_tools = ["go"] to mise.toml.`)
 	}
@@ -930,7 +925,10 @@ func checkDocPolicy(root string, m *Manifest, add func(code, subject, msg, hint 
 
 	docsRoot := filepath.Join(root, "docs")
 	_ = filepath.WalkDir(docsRoot, func(path string, d os.DirEntry, walkErr error) error {
-		if walkErr != nil || d.IsDir() {
+		if walkErr != nil {
+			return walkErr
+		}
+		if d.IsDir() {
 			return nil
 		}
 		if strings.HasSuffix(strings.ToLower(d.Name()), ".md") && !kebabDocRe.MatchString(d.Name()) {
@@ -1043,7 +1041,7 @@ func checkSystemTestDirectives(root, modPath string, m *Manifest, unfilteredPkgs
 							text := strings.TrimSpace(strings.TrimPrefix(cm.Text, "//"))
 							text = strings.TrimSpace(strings.TrimPrefix(text, "/*"))
 							text = strings.TrimSpace(strings.TrimSuffix(text, "*/"))
-							for _, line := range strings.Split(text, "\n") {
+							for line := range strings.SplitSeq(text, "\n") {
 								line = strings.TrimSpace(line)
 								if strings.HasPrefix(line, "+ci:depends_on ") || strings.HasPrefix(line, "ci:depends_on ") {
 									val := strings.TrimSpace(strings.TrimPrefix(strings.TrimPrefix(line, "+ci:depends_on "), "ci:depends_on "))
@@ -1433,8 +1431,7 @@ func matchPattern(rel, pattern string) bool {
 	if pattern == "..." {
 		return true
 	}
-	if strings.HasSuffix(pattern, "/...") {
-		prefix := strings.TrimSuffix(pattern, "/...")
+	if prefix, ok := strings.CutSuffix(pattern, "/..."); ok {
 		return rel == prefix || strings.HasPrefix(rel, prefix+"/")
 	}
 	return rel == pattern
@@ -1502,7 +1499,7 @@ func verifyDocRef(root, ref string) error {
 	var inFence bool
 	var fenceChar byte
 	var fenceLen int
-	for _, line := range strings.Split(string(data), "\n") {
+	for line := range strings.SplitSeq(string(data), "\n") {
 		var toggled bool
 		inFence, fenceChar, fenceLen, toggled = updateFenceState(line, inFence, fenceChar, fenceLen)
 		if toggled || inFence {

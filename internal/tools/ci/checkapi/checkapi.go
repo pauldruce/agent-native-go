@@ -162,7 +162,7 @@ func listBasePkgGoFiles(root, resolvedRef string) (map[string][]string, error) {
 		return nil, fmt.Errorf("git ls-tree failed: %w (%s)", err, strings.TrimSpace(stderr.String()))
 	}
 	byDir := make(map[string][]string)
-	for _, line := range strings.Split(string(out), "\n") {
+	for line := range strings.SplitSeq(string(out), "\n") {
 		rel := strings.TrimSpace(line)
 		if rel == "" || !strings.HasSuffix(rel, ".go") || strings.HasSuffix(rel, "_test.go") {
 			continue
@@ -216,7 +216,7 @@ func diffPackage(root, relDir, resolvedRef string, hasBase bool, baseRelFiles []
 	if err != nil {
 		return apidiff.Report{}, err
 	}
-	defer os.RemoveAll(tmpOldDir)
+	defer func() { _ = os.RemoveAll(tmpOldDir) }()
 
 	var oldFiles []*ast.File
 	for _, relPath := range baseRelFiles {

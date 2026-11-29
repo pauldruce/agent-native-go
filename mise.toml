@@ -57,7 +57,7 @@ run = "go test -v ./..."
 # -----------------------------------------------------------------------------
 
 [tasks.lint]
-description = "Local dev: Run golangci-lint (depguard import boundaries + govet)"
+description = "Local dev: Run golangci-lint (standard + bug/test/modernize linters + depguard)"
 run = "golangci-lint run ./..."
 
 [tasks."check:imports"]

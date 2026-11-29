@@ -53,6 +53,7 @@ func isCI() bool {
 }
 
 func findOrBuildBinary(t *testing.T) string {
+	t.Helper()
 	ext := ""
 	if runtime.GOOS == "windows" {
 		ext = ".exe"
@@ -113,7 +114,10 @@ func isStale(binPath, srcDir string) bool {
 
 	stale := false
 	_ = filepath.Walk(srcDir, func(path string, fi os.FileInfo, err error) error {
-		if err != nil || fi.IsDir() {
+		if err != nil {
+			return err
+		}
+		if fi.IsDir() {
 			return nil
 		}
 		if fi.ModTime().After(binModTime) {

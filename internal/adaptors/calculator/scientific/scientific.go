@@ -14,7 +14,7 @@ func New() *Engine {
 
 func (e *Engine) Power(a, b int) int {
 	res := 1
-	for i := 0; i < b; i++ {
+	for range b {
 		res *= a
 	}
 	return res

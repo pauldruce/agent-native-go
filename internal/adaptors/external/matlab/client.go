@@ -61,7 +61,7 @@ func (c *Client) ResolveBinary() (string, error) {
 // Eval executes an expression non-interactively using -batch mode and returns clean output.
 func (c *Client) Eval(ctx context.Context, expr string) (string, error) {
 	var lastErr error
-	for attempt := 0; attempt < 2; attempt++ {
+	for range 2 {
 		out, err := c.evalOnce(ctx, expr)
 		if err == nil {
 			return out, nil
@@ -102,7 +102,7 @@ func (c *Client) evalOnce(ctx context.Context, expr string) (string, error) {
 	}
 
 	var filtered []string
-	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+	for line := range strings.SplitSeq(strings.TrimSpace(string(out)), "\n") {
 		trimmed := strings.TrimSpace(line)
 		if trimmed != "" && !strings.HasPrefix(trimmed, "[") && !strings.HasPrefix(trimmed, "Warning:") {
 			filtered = append(filtered, trimmed)

@@ -3,7 +3,6 @@ package main
 import (
 	"flag"
 	"fmt"
-	"os"
 
 	"github.com/pauldruce/agent-native-go/internal/entities"
 )
@@ -26,5 +25,5 @@ func main() {
 		Result:    *countFlag * 2,
 	}
 
-	fmt.Fprintf(os.Stdout, "worker (%s) processed task '%s': result=%d\n", Version, record.Operation, record.Result)
+	fmt.Printf("worker (%s) processed task '%s': result=%d\n", Version, record.Operation, record.Result)
 }

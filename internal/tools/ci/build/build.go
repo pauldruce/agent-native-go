@@ -117,13 +117,17 @@ func CrossCompileInDir(root, version, outputDir string) error {
 	return generateChecksums(resolvedOutDir, artifacts)
 }
 
-func generateChecksums(outputDir string, artifacts []BuiltArtifact) error {
+func generateChecksums(outputDir string, artifacts []BuiltArtifact) (err error) {
 	checksumFilePath := filepath.Join(outputDir, "checksums.sha256")
 	checksumFile, err := os.Create(checksumFilePath)
 	if err != nil {
 		return fmt.Errorf("failed to create checksums file: %w", err)
 	}
-	defer checksumFile.Close()
+	defer func() {
+		if closeErr := checksumFile.Close(); err == nil && closeErr != nil {
+			err = fmt.Errorf("failed to close checksums file: %w", closeErr)
+		}
+	}()
 
 	fmt.Println("==> Generating SHA256 checksums (pure Go)...")
 	for _, art := range artifacts {
@@ -133,11 +137,14 @@ func generateChecksums(outputDir string, artifacts []BuiltArtifact) error {
 			return fmt.Errorf("failed to open %s for checksumming: %w", binPath, err)
 		}
 		h := sha256.New()
-		if _, err := io.Copy(h, f); err != nil {
-			f.Close()
-			return err
+		_, copyErr := io.Copy(h, f)
+		closeErr := f.Close()
+		if copyErr != nil {
+			return copyErr
 		}
-		f.Close()
+		if closeErr != nil {
+			return closeErr
+		}
 
 		hashStr := hex.EncodeToString(h.Sum(nil))
 		line := fmt.Sprintf("%s  %s\n", hashStr, art.BinaryName)

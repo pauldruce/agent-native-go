@@ -316,10 +316,7 @@ func detectOSSpecificNeeds(changedFiles []string) (bool, bool) {
 		}
 		if strings.HasSuffix(f, ".go") && !strings.HasSuffix(base, "_windows.go") && !strings.HasSuffix(base, "_darwin.go") {
 			if content, err := os.ReadFile(f); err == nil {
-				headerLen := len(content)
-				if headerLen > 1024 {
-					headerLen = 1024
-				}
+				headerLen := min(len(content), 1024)
 				header := string(content[:headerLen])
 				if strings.Contains(header, "//go:build") {
 					if strings.Contains(header, "windows") {

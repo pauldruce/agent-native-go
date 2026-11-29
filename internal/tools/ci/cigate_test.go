@@ -20,7 +20,7 @@ func TestCIGateAndPreCommitContracts(t *testing.T) {
 	gha := string(ghaBytes)
 
 	start := strings.Index(gha, `if [ "${{ needs.plan.result }}" != "success" ]; then`)
-	require.Greater(t, start, 0, "ci-gate script block missing from .github/workflows/ci.yml")
+	require.Positive(t, start, "ci-gate script block missing from .github/workflows/ci.yml")
 	scriptTmpl := strings.TrimSpace(gha[start:])
 
 	evalGate := func(planResult, archOK, hasChanges, reqJSON, preLinuxResult, buildResult, postLinuxResult string) error {
@@ -45,13 +45,13 @@ func TestCIGateAndPreCommitContracts(t *testing.T) {
 		t.Skip("jq not installed; skipping ci-gate shell evaluation")
 	}
 
-	assert.Error(t, evalGate("failure", "", "", "[]", "skipped", "skipped", "skipped"), "plan failure must fail ci-gate")
-	assert.Error(t, evalGate("success", "false", "true", `["pre-build-linux"]`, "success", "skipped", "skipped"), "arch_ok=false with changes must fail ci-gate")
-	assert.Error(t, evalGate("success", "false", "false", "[]", "skipped", "skipped", "skipped"), "arch_ok=false doc-only PR must fail ci-gate")
-	assert.Error(t, evalGate("success", "true", "true", `["pre-build-linux"]`, "failure", "skipped", "skipped"), "failed required check must fail ci-gate")
+	require.Error(t, evalGate("failure", "", "", "[]", "skipped", "skipped", "skipped"), "plan failure must fail ci-gate")
+	require.Error(t, evalGate("success", "false", "true", `["pre-build-linux"]`, "success", "skipped", "skipped"), "arch_ok=false with changes must fail ci-gate")
+	require.Error(t, evalGate("success", "false", "false", "[]", "skipped", "skipped", "skipped"), "arch_ok=false doc-only PR must fail ci-gate")
+	require.Error(t, evalGate("success", "true", "true", `["pre-build-linux"]`, "failure", "skipped", "skipped"), "failed required check must fail ci-gate")
 
-	assert.NoError(t, evalGate("success", "true", "false", "[]", "skipped", "skipped", "skipped"), "clean doc-only PR must pass ci-gate")
-	assert.NoError(t, evalGate("success", "true", "true", `["pre-build-linux","build-binaries","post-build-linux"]`, "success", "success", "success"), "all required checks passing must pass ci-gate")
+	require.NoError(t, evalGate("success", "true", "false", "[]", "skipped", "skipped", "skipped"), "clean doc-only PR must pass ci-gate")
+	require.NoError(t, evalGate("success", "true", "true", `["pre-build-linux","build-binaries","post-build-linux"]`, "success", "success", "success"), "all required checks passing must pass ci-gate")
 }
 
 func TestGitLabCIGateAndDownstreamGuards(t *testing.T) {
@@ -62,7 +62,7 @@ func TestGitLabCIGateAndDownstreamGuards(t *testing.T) {
 
 	// Extract ci-gate shell block from `if [ "$ARCH_OK" != "true" ] || [ -z "$HAS_CHANGES" ]; then`
 	start := strings.Index(gl, `if [ "$ARCH_OK" != "true" ] || [ -z "$HAS_CHANGES" ]; then`)
-	require.Greater(t, start, 0, "ci-gate guard missing in .gitlab-ci.yml")
+	require.Positive(t, start, "ci-gate guard missing in .gitlab-ci.yml")
 	gateScript := strings.TrimSpace(gl[start:])
 
 	runScript := func(script string, env ...string) error {
@@ -71,20 +71,20 @@ func TestGitLabCIGateAndDownstreamGuards(t *testing.T) {
 		return cmd.Run()
 	}
 
-	assert.Error(t, runScript(gateScript, "ARCH_OK=", "HAS_CHANGES="), "empty plan outputs must fail GitLab ci-gate")
-	assert.Error(t, runScript(gateScript, "ARCH_OK=false", "HAS_CHANGES=true"), "ARCH_OK=false with changes must fail GitLab ci-gate")
-	assert.Error(t, runScript(gateScript, "ARCH_OK=false", "HAS_CHANGES=false"), "ARCH_OK=false doc-only must fail GitLab ci-gate")
-	assert.NoError(t, runScript(gateScript, "ARCH_OK=true", "HAS_CHANGES=false"), "ARCH_OK=true doc-only must pass GitLab ci-gate")
-	assert.NoError(t, runScript(gateScript, "ARCH_OK=true", "HAS_CHANGES=true"), "ARCH_OK=true with changes must pass GitLab ci-gate")
+	require.Error(t, runScript(gateScript, "ARCH_OK=", "HAS_CHANGES="), "empty plan outputs must fail GitLab ci-gate")
+	require.Error(t, runScript(gateScript, "ARCH_OK=false", "HAS_CHANGES=true"), "ARCH_OK=false with changes must fail GitLab ci-gate")
+	require.Error(t, runScript(gateScript, "ARCH_OK=false", "HAS_CHANGES=false"), "ARCH_OK=false doc-only must fail GitLab ci-gate")
+	require.NoError(t, runScript(gateScript, "ARCH_OK=true", "HAS_CHANGES=false"), "ARCH_OK=true doc-only must pass GitLab ci-gate")
+	require.NoError(t, runScript(gateScript, "ARCH_OK=true", "HAS_CHANGES=true"), "ARCH_OK=true with changes must pass GitLab ci-gate")
 
 	// Extract downstream early-exit guards for build:cross-compile and system-test:linux.
 	buildGuard := `if [ "$ARCH_OK" != "true" ] || [ "$RUN_BUILD" != "true" ]; then exit 0; fi; exit 2`
 	assert.Contains(t, gl, `if [ "$ARCH_OK" != "true" ] || [ "$RUN_BUILD" != "true" ]; then`)
-	assert.NoError(t, runScript(buildGuard, "ARCH_OK=false", "RUN_BUILD=true"), "build:cross-compile must exit 0 early when ARCH_OK=false")
+	require.NoError(t, runScript(buildGuard, "ARCH_OK=false", "RUN_BUILD=true"), "build:cross-compile must exit 0 early when ARCH_OK=false")
 
 	sysGuard := `if [ "$ARCH_OK" != "true" ] || [ "$RUN_POST_BUILD_LINUX" != "true" ]; then exit 0; fi; exit 2`
 	assert.Contains(t, gl, `if [ "$ARCH_OK" != "true" ] || [ "$RUN_POST_BUILD_LINUX" != "true" ]; then`)
-	assert.NoError(t, runScript(sysGuard, "ARCH_OK=false", "RUN_POST_BUILD_LINUX=true"), "system-test:linux must exit 0 early when ARCH_OK=false")
+	require.NoError(t, runScript(sysGuard, "ARCH_OK=false", "RUN_POST_BUILD_LINUX=true"), "system-test:linux must exit 0 early when ARCH_OK=false")
 }
 
 func TestTeamCitySettingsContracts(t *testing.T) {
@@ -109,11 +109,11 @@ func TestTeamCitySettingsContracts(t *testing.T) {
 
 	// SmartGatekeeper itself must not hold an unconditional snapshot(CompileBinaries) (PostBuildTestBase owns that).
 	gkIdx := strings.Index(tc, "object SmartGatekeeper")
-	require.Greater(t, gkIdx, 0)
+	require.Positive(t, gkIdx)
 	assert.NotContains(t, tc[gkIdx:], "snapshot(CompileBinaries)", "SmartGatekeeper must not force CompileBinaries on doc-only runs")
 
 	nightlyIdx := strings.Index(tc, "object NightlyFullRegression")
-	require.Greater(t, nightlyIdx, 0)
+	require.Positive(t, nightlyIdx)
 	assert.Contains(t, tc[nightlyIdx:], "mise run ci:nightly")
 
 	ciSetupBytes, err := os.ReadFile(filepath.Join(root, "docs/ci-setup.md"))
@@ -122,9 +122,9 @@ func TestTeamCitySettingsContracts(t *testing.T) {
 
 	marker := `ARCH_OK=${'$'}(jq -r .arch_ok plan.json)`
 	idx := strings.Index(tc, marker)
-	require.Greater(t, idx, 0, "SmartGatekeeper fail-closed arch_ok check missing from .teamcity/settings.kts")
+	require.Positive(t, idx, "SmartGatekeeper fail-closed arch_ok check missing from .teamcity/settings.kts")
 	endIdx := strings.Index(tc[idx:], `""".trimIndent()`)
-	require.Greater(t, endIdx, 0)
+	require.Positive(t, endIdx)
 
 	// Reconstruct the shell body inside SmartGatekeeper by unescaping Kotlin's ${'$'}.
 	scriptBody := strings.ReplaceAll(tc[strings.LastIndex(tc[:idx], "set -euo pipefail"):idx+endIdx], "${'$'}", "$")
@@ -186,21 +186,21 @@ esac
 
 	strPtr := func(s string) *string { return &s }
 	_, err = runGateWithServer(nil, "%teamcity.serverUrl%", "offline")
-	assert.Error(t, err, "missing plan.json must fail SmartGatekeeper")
+	require.Error(t, err, "missing plan.json must fail SmartGatekeeper")
 	_, err = runGateWithServer(strPtr(`{"arch_ok":false,"has_changes":true,"required_checks":["pre-build-linux"]}`), "%teamcity.serverUrl%", "offline")
-	assert.Error(t, err, "arch_ok=false with changes must fail")
+	require.Error(t, err, "arch_ok=false with changes must fail")
 	_, err = runGateWithServer(strPtr(`{"arch_ok":false,"has_changes":false,"required_checks":[]}`), "%teamcity.serverUrl%", "offline")
-	assert.Error(t, err, "arch_ok=false doc-only must fail")
+	require.Error(t, err, "arch_ok=false doc-only must fail")
 	_, err = runGateWithServer(strPtr(`{"arch_ok":true,"has_changes":false,"required_checks":[]}`), "%teamcity.serverUrl%", "offline")
-	assert.NoError(t, err, "arch_ok=true doc-only must pass")
+	require.NoError(t, err, "arch_ok=true doc-only must pass")
 	_, err = runGateWithServer(strPtr(`{"arch_ok":true,"has_changes":true,"required_checks":["pre-build-linux"]}`), "%teamcity.serverUrl%", "offline")
-	assert.NoError(t, err, "arch_ok=true with changes must pass when offline")
+	require.NoError(t, err, "arch_ok=true with changes must pass when offline")
 
 	_, err = runGateWithServer(strPtr(`{"arch_ok":true,"has_changes":true,"required_checks":["pre-build-linux","pre-build-darwin"]}`), "http://teamcity.local", "online")
-	assert.Error(t, err, "failed PreBuildTestsMac build status must fail SmartGatekeeper")
+	require.Error(t, err, "failed PreBuildTestsMac build status must fail SmartGatekeeper")
 
 	pollCount, err := runGateWithServer(strPtr(`{"arch_ok":true,"has_changes":true,"required_checks":["pre-build-linux","post-build-windows"]}`), "http://teamcity.local", "online")
-	assert.NoError(t, err, "all required builds SUCCESS must pass SmartGatekeeper")
+	require.NoError(t, err, "all required builds SUCCESS must pass SmartGatekeeper")
 	assert.Equal(t, "3", pollCount, "SmartGatekeeper must retry transient curl errors and poll until finished")
 }
 
@@ -239,7 +239,7 @@ func copyWorkingRepoToTempGit(t *testing.T, srcRoot string) string {
 	lsOut, err := lsCmd.Output()
 	require.NoError(t, err)
 
-	for _, rel := range strings.Split(strings.TrimSpace(string(lsOut)), "\n") {
+	for rel := range strings.SplitSeq(strings.TrimSpace(string(lsOut)), "\n") {
 		if rel == "" || strings.HasPrefix(rel, "dist/") {
 			continue
 		}

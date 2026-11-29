@@ -3,7 +3,6 @@ package shared_test
 import (
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -188,7 +187,7 @@ func TestDiscoverBinariesAndWirePackages(t *testing.T) {
 		}
 		_, err := shared.DiscoverRuntimeMains(tmp)
 		require.Error(t, err)
-		assert.True(t, strings.Contains(err.Error(), "duplicate"), "got error: %v", err)
+		assert.Contains(t, err.Error(), "duplicate", "got error: %v", err)
 	})
 
 	t.Run("LibraryOnlyModuleReturnsEmpty", func(t *testing.T) {

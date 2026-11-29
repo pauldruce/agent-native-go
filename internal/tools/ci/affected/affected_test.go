@@ -28,7 +28,7 @@ func TestFindAffectedPackages_IncludesUntrackedFiles(t *testing.T) {
 	untrackedFile := filepath.Join(absTargetDir, "scratch_untracked_test_probe.go")
 	content := []byte("//go:build testprobe\n\npackage vibe\n\nfunc UntrackedProbe() {}\n")
 	require.NoError(t, os.WriteFile(untrackedFile, content, 0644))
-	defer os.Remove(untrackedFile)
+	t.Cleanup(func() { _ = os.Remove(untrackedFile) })
 
 	pkgs, err := affected.FindAffectedPackages("HEAD")
 	require.NoError(t, err)
@@ -91,7 +91,7 @@ func TestFindAffectedPackages_PropagatesToSystemTests(t *testing.T) {
 	untrackedFile := filepath.Join(absCmdDir, "probe_untracked.go")
 	content := []byte("//go:build testprobe\n\npackage main\n\nfunc Probe() {}\n")
 	require.NoError(t, os.WriteFile(untrackedFile, content, 0644))
-	defer os.Remove(untrackedFile)
+	t.Cleanup(func() { _ = os.Remove(untrackedFile) })
 
 	pkgs, err := affected.FindAffectedPackages("HEAD")
 	require.NoError(t, err)

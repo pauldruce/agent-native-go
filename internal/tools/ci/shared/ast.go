@@ -98,7 +98,10 @@ func LoadModulePackagesForTargets(rootDir string, targets []TargetOSArch) ([]Pac
 	var packages []PackageInfo
 
 	err = filepath.WalkDir(rootDir, func(path string, d fs.DirEntry, walkErr error) error {
-		if walkErr != nil || !d.IsDir() {
+		if walkErr != nil {
+			return nil //nolint:nilerr // skip unreadable paths during package discovery
+		}
+		if !d.IsDir() {
 			return nil
 		}
 
@@ -109,7 +112,7 @@ func LoadModulePackagesForTargets(rootDir string, targets []TargetOSArch) ([]Pac
 
 		entries, readErr := os.ReadDir(path)
 		if readErr != nil {
-			return nil
+			return nil //nolint:nilerr // skip unreadable directories during package discovery
 		}
 
 		hasWireInject := false
@@ -187,7 +190,7 @@ func LoadModulePackagesForTargets(rootDir string, targets []TargetOSArch) ([]Pac
 					text := strings.TrimSpace(strings.TrimPrefix(comment.Text, "//"))
 					text = strings.TrimSpace(strings.TrimPrefix(text, "/*"))
 					text = strings.TrimSpace(strings.TrimSuffix(text, "*/"))
-					for _, line := range strings.Split(text, "\n") {
+					for line := range strings.SplitSeq(text, "\n") {
 						line = strings.TrimSpace(line)
 						if strings.HasPrefix(line, "+ci:depends_on ") || strings.HasPrefix(line, "ci:depends_on ") {
 							target := strings.TrimSpace(strings.TrimPrefix(strings.TrimPrefix(line, "+ci:depends_on "), "ci:depends_on "))
@@ -352,7 +355,7 @@ func fileHasWireInject(path string) bool {
 	if err != nil {
 		return false
 	}
-	for _, line := range strings.Split(string(data), "\n") {
+	for line := range strings.SplitSeq(string(data), "\n") {
 		trimmed := strings.TrimSpace(line)
 		if strings.HasPrefix(trimmed, "package ") {
 			break

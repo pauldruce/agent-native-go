@@ -24,7 +24,7 @@ Do not guess package layouts or maintain static L3/L4 tables—query C4 docs for
 
 | Action | `mise` Command | Direct Command |
 | :--- | :--- | :--- |
-| Lint (`depguard` + `govet`) | `mise run lint` | `golangci-lint run ./...` |
+| Lint (`standard` + `depguard` + checks) | `mise run lint` | `golangci-lint run ./...` |
 | Enforce import boundaries | `mise run check:imports` | `golangci-lint run --enable-only=depguard ./...` |
 | Check architecture & doc drift | `mise run arch:check` | `go run ./internal/tools/ci arch check` |
 | Check `pkg/` API breaks | `mise run check:api` | `go run ./internal/tools/ci check-api` |

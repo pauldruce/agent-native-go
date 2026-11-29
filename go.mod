@@ -11,19 +11,18 @@ require (
 	gopkg.in/yaml.v3 v3.0.1
 )
 
+require github.com/google/go-cmp v0.7.0 // indirect
+
 tool (
-	github.com/digitalocean/gta/cmd/gta
 	github.com/google/wire/cmd/wire
 	github.com/loov/goda
 	github.com/vektra/mockery/v3
-	golang.org/x/exp/cmd/apidiff
 )
 
 require (
 	github.com/BurntSushi/toml v1.6.0
 	github.com/brunoga/deep v1.3.1 // indirect
 	github.com/clipperhouse/uax29/v2 v2.2.0 // indirect
-	github.com/digitalocean/gta v0.2.0 // indirect
 	github.com/fatih/structs v1.1.0 // indirect
 	github.com/fsnotify/fsnotify v1.9.0 // indirect
 	github.com/go-viper/mapstructure/v2 v2.5.0 // indirect

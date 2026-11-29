@@ -162,7 +162,7 @@ func checkCleanWorkspace() error {
 	}
 
 	var dirty []string
-	for _, line := range strings.Split(string(out), "\n") {
+	for line := range strings.SplitSeq(string(out), "\n") {
 		trimmed := strings.TrimRight(line, "\r\n")
 		if len(trimmed) < 4 {
 			continue
@@ -206,7 +206,7 @@ func CollectAllChangedFilesUnfiltered(baseRef string) ([]string, error) {
 		cmd := exec.Command("git", "diff", "--name-only", diffBase+"...HEAD")
 		cmd.Dir = root
 		if out, err := cmd.Output(); err == nil {
-			for _, line := range strings.Split(string(out), "\n") {
+			for line := range strings.SplitSeq(string(out), "\n") {
 				if t := strings.TrimSpace(line); t != "" {
 					filesMap[filepath.Join(root, filepath.FromSlash(t))] = true
 				}
@@ -224,7 +224,7 @@ func CollectAllChangedFilesUnfiltered(baseRef string) ([]string, error) {
 		cmd := exec.Command("git", diffCmdArgs...)
 		cmd.Dir = root
 		if out, err := cmd.Output(); err == nil {
-			for _, line := range strings.Split(string(out), "\n") {
+			for line := range strings.SplitSeq(string(out), "\n") {
 				if t := strings.TrimSpace(line); t != "" {
 					filesMap[filepath.Join(root, filepath.FromSlash(t))] = true
 				}
@@ -235,7 +235,7 @@ func CollectAllChangedFilesUnfiltered(baseRef string) ([]string, error) {
 	statusCmd := exec.Command("git", "status", "--porcelain", "-uall")
 	statusCmd.Dir = root
 	if out, err := statusCmd.Output(); err == nil {
-		for _, rawLine := range strings.Split(string(out), "\n") {
+		for rawLine := range strings.SplitSeq(string(out), "\n") {
 			line := strings.TrimRight(rawLine, "\r\n")
 			if len(line) < 4 {
 				continue

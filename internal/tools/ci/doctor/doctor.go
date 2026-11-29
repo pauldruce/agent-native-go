@@ -34,8 +34,22 @@ locations without invoking heavy GUI or long-running processes.`,
 func RunDiagnostics(w io.Writer, strict bool) error {
 	resolved := dependencies.ResolveAll()
 
-	fmt.Fprintln(w, "External Toolchain Diagnostic Report:")
-	fmt.Fprintln(w, strings.Repeat("-", 70))
+	var writeErr error
+	writeln := func(args ...any) {
+		if writeErr != nil {
+			return
+		}
+		_, writeErr = fmt.Fprintln(w, args...)
+	}
+	writef := func(format string, args ...any) {
+		if writeErr != nil {
+			return
+		}
+		_, writeErr = fmt.Fprintf(w, format, args...)
+	}
+
+	writeln("External Toolchain Diagnostic Report:")
+	writeln(strings.Repeat("-", 70))
 
 	foundCount := 0
 	missingCount := 0
@@ -43,24 +57,27 @@ func RunDiagnostics(w io.Writer, strict bool) error {
 	for _, tool := range resolved {
 		if tool.Found {
 			foundCount++
-			fmt.Fprintf(w, "  ✓  %-8s %-9s -> %s (%s)\n", tool.ToolID, fmt.Sprintf("(%s)", tool.Version), tool.BinaryPath, tool.Source)
+			writef("  ✓  %-8s %-9s -> %s (%s)\n", tool.ToolID, fmt.Sprintf("(%s)", tool.Version), tool.BinaryPath, tool.Source)
 		} else {
 			missingCount++
-			fmt.Fprintf(w, "  ✗  %-8s %-9s -> NOT FOUND\n", tool.ToolID, fmt.Sprintf("(%s)", tool.Version))
+			writef("  ✗  %-8s %-9s -> NOT FOUND\n", tool.ToolID, fmt.Sprintf("(%s)", tool.Version))
 			if len(tool.CheckedPaths) > 0 {
-				fmt.Fprintln(w, "       Checked:")
+				writeln("       Checked:")
 				for _, p := range tool.CheckedPaths {
-					fmt.Fprintf(w, "         - %s\n", p)
+					writef("         - %s\n", p)
 				}
 			}
 			envVar := fmt.Sprintf("%s_%s_BIN", strings.ToUpper(tool.ToolID), strings.ToUpper(tool.Version))
-			fmt.Fprintf(w, "       Resolution: set %s=/path/to/bin or place versioned binary on PATH\n", envVar)
+			writef("       Resolution: set %s=/path/to/bin or place versioned binary on PATH\n", envVar)
 		}
 	}
 
-	fmt.Fprintln(w, strings.Repeat("-", 70))
-	fmt.Fprintf(w, "Status: %d available, %d missing\n", foundCount, missingCount)
+	writeln(strings.Repeat("-", 70))
+	writef("Status: %d available, %d missing\n", foundCount, missingCount)
 
+	if writeErr != nil {
+		return fmt.Errorf("write diagnostics: %w", writeErr)
+	}
 	if strict && missingCount > 0 {
 		return fmt.Errorf("%d external dependencies are missing", missingCount)
 	}

@@ -236,7 +236,7 @@ func TestDepguardRules_MW05(t *testing.T) {
 			gotOut, err := runDepguard(glint, dir)
 			if tc.wantFail {
 				require.Error(t, err, "expected depguard failure for %s", tc.name)
-				assert.True(t, strings.Contains(gotOut, tc.wantSubst), "expected %q in output:\n%s", tc.wantSubst, gotOut)
+				assert.Contains(t, gotOut, tc.wantSubst, "expected %q in output:\n%s", tc.wantSubst, gotOut)
 			} else {
 				require.NoError(t, err, "expected depguard pass for %s; got:\n%s", tc.name, gotOut)
 			}

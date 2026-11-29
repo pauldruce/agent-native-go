@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -341,7 +342,7 @@ func TestCheck_MetaWorkflowEvals(t *testing.T) {
 
 		// Restore valid SVGs, then mutate _style.d2 so stale shared styles trigger DIAGRAM_STALE
 		require.NoError(t, os.WriteFile(svgPath, []byte(makeValidSVG(string(styleD2), string(ctxD2), "0.9.0")), 0644))
-		customStyle := append(styleD2, []byte("\n# custom theme tweak\n")...)
+		customStyle := append(slices.Clone(styleD2), []byte("\n# custom theme tweak\n")...)
 		require.NoError(t, os.WriteFile(filepath.Join(tmp, "docs/diagrams/_style.d2"), customStyle, 0644))
 		repStyle, err := arch.Check(tmp, defaultManifestPath)
 		require.NoError(t, err)

@@ -186,7 +186,7 @@ func gitNameOnly(root string, args ...string) ([]string, error) {
 		return nil, fmt.Errorf("git %v: %w", args, err)
 	}
 	var lines []string
-	for _, line := range strings.Split(string(out), "\n") {
+	for line := range strings.SplitSeq(string(out), "\n") {
 		line = strings.TrimSpace(strings.TrimSuffix(line, "\r"))
 		if line != "" {
 			lines = append(lines, line)

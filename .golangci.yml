@@ -1,10 +1,21 @@
 version: "2"
 
 linters:
-  default: none
+  default: standard
   enable:
+    - bodyclose
     - depguard
-    - govet
+    - durationcheck
+    - errorlint
+    - exptostd
+    - gocheckcompilerdirectives
+    - gocritic
+    - modernize
+    - nilerr
+    - nolintlint
+    - testifylint
+    - thelper
+    - usetesting
   settings:
     depguard:
       # Dotted module path ensures $gostd only matches Go stdlib, so

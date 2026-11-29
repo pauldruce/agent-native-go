@@ -31,7 +31,7 @@ func (s *WorkerTestSuite) TestWorkerVersion() {
 	s.Require().NoError(err, "worker --version failed: %s", string(out))
 
 	text := strings.TrimSpace(string(out))
-	s.Assert().True(strings.HasPrefix(text, "worker version"), "expected 'worker version ...', got: %s", text)
+	s.True(strings.HasPrefix(text, "worker version"), "expected 'worker version ...', got: %s", text)
 }
 
 func (s *WorkerTestSuite) TestWorkerExecution() {
@@ -40,8 +40,8 @@ func (s *WorkerTestSuite) TestWorkerExecution() {
 	s.Require().NoError(err, "worker execution failed: %s", string(out))
 
 	text := strings.TrimSpace(string(out))
-	s.Assert().Contains(text, "task 'analytics'", "expected output to mention task name")
-	s.Assert().Contains(text, "result=10", "expected output to calculate result=10")
+	s.Contains(text, "task 'analytics'", "expected output to mention task name")
+	s.Contains(text, "result=10", "expected output to calculate result=10")
 }
 
 func TestWorkerSuite(t *testing.T) {
