@@ -1,0 +1,276 @@
+name: CI Pipeline
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # ==========================================
+  # Tier 1: Planner + Architecture Check (Zero-Extra-VM Linux Analysis)
+  # ==========================================
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      has_changes: ${{ steps.parse.outputs.has_changes }}
+      pre_build_linux: ${{ steps.parse.outputs.pre_build_linux }}
+      pre_build_darwin: ${{ steps.parse.outputs.pre_build_darwin }}
+      pre_build_windows: ${{ steps.parse.outputs.pre_build_windows }}
+      build_binaries: ${{ steps.parse.outputs.build_binaries }}
+      post_build_linux: ${{ steps.parse.outputs.post_build_linux }}
+      post_build_darwin: ${{ steps.parse.outputs.post_build_darwin }}
+      post_build_windows: ${{ steps.parse.outputs.post_build_windows }}
+      required_checks: ${{ steps.parse.outputs.required_checks }}
+      arch_ok: ${{ steps.arch.outcome == 'success' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+
+      - name: Build CI Tool
+        run: go build -o /tmp/ci ./internal/tools/ci
+
+      - name: Compute CI Execution Plan
+        id: plan
+        run: |
+          /tmp/ci plan --json > plan.json
+          cat plan.json
+        env:
+          CI_BASE_REF: ${{ github.base_ref || github.event.before || 'main' }}
+
+      - name: Parse Plan Outputs
+        id: parse
+        run: |
+          echo "has_changes=$(jq -r .has_changes plan.json)" >> "$GITHUB_OUTPUT"
+          echo "pre_build_linux=$(jq -r .builds.pre_build_linux plan.json)" >> "$GITHUB_OUTPUT"
+          echo "pre_build_darwin=$(jq -r .builds.pre_build_darwin plan.json)" >> "$GITHUB_OUTPUT"
+          echo "pre_build_windows=$(jq -r .builds.pre_build_windows plan.json)" >> "$GITHUB_OUTPUT"
+          echo "build_binaries=$(jq -r .builds.compile_binaries plan.json)" >> "$GITHUB_OUTPUT"
+          echo "post_build_linux=$(jq -r .builds.post_build_linux plan.json)" >> "$GITHUB_OUTPUT"
+          echo "post_build_darwin=$(jq -r .builds.post_build_darwin plan.json)" >> "$GITHUB_OUTPUT"
+          echo "post_build_windows=$(jq -r .builds.post_build_windows plan.json)" >> "$GITHUB_OUTPUT"
+          echo "required_checks=$(jq -c .required_checks plan.json)" >> "$GITHUB_OUTPUT"
+
+      - name: Check Architecture & Docs
+        id: arch
+        continue-on-error: true
+        run: /tmp/ci arch check
+
+      - name: Upload Execution Plan
+        uses: actions/upload-artifact@v4
+        with:
+          name: pipeline-plan
+          path: plan.json
+          retention-days: 7
+
+  # ==========================================
+  # Tier 2: Pre-Build Tests (Conditional OS Allocation)
+  # ==========================================
+  pre-build-linux:
+    needs: [plan]
+    if: needs.plan.outputs.pre_build_linux == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+      - name: Check Wire Injection Freshness
+        run: mise run wire:check
+      - name: Run Linux Pre-Build Tests
+        run: mise run ci:pre-build-test
+        env:
+          CI_BASE_REF: ${{ github.base_ref || github.event.before || 'main' }}
+          TEST_FORMAT: github-actions
+
+  pre-build-darwin:
+    needs: [plan]
+    if: needs.plan.outputs.pre_build_darwin == 'true'
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+      - name: Run macOS Pre-Build Tests
+        run: mise run ci:pre-build-test
+        env:
+          CI_BASE_REF: ${{ github.base_ref || github.event.before || 'main' }}
+          TEST_FORMAT: github-actions
+
+  pre-build-windows:
+    needs: [plan]
+    if: needs.plan.outputs.pre_build_windows == 'true'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+      - name: Run Windows Pre-Build Tests
+        run: mise run ci:pre-build-test
+        env:
+          CI_BASE_REF: ${{ github.base_ref || github.event.before || 'main' }}
+          TEST_FORMAT: github-actions
+
+  # ==========================================
+  # Stage 2: Cross-Compilation Build (Linux Only)
+  # ==========================================
+  build-binaries:
+    needs: [plan, pre-build-linux, pre-build-darwin, pre-build-windows]
+    if: |
+      always() &&
+      needs.plan.result == 'success' &&
+      needs.plan.outputs.arch_ok == 'true' &&
+      needs.plan.outputs.build_binaries == 'true' &&
+      (needs.pre-build-linux.result == 'success' || needs.pre-build-linux.result == 'skipped') &&
+      (needs.pre-build-darwin.result == 'success' || needs.pre-build-darwin.result == 'skipped') &&
+      (needs.pre-build-windows.result == 'success' || needs.pre-build-windows.result == 'skipped')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+      - name: Cross-compile application binaries
+        run: mise run ci:build
+      - name: Upload Binaries Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: application-binaries
+          path: dist/
+          retention-days: 7
+
+  # ==========================================
+  # Stage 3: Post-Build Fidelity Tests (Conditional OS Allocation)
+  # ==========================================
+  post-build-linux:
+    needs: [plan, build-binaries]
+    if: needs.plan.result == 'success' && needs.plan.outputs.arch_ok == 'true' && needs.plan.outputs.post_build_linux == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+      - name: Download Compiled Binaries
+        uses: actions/download-artifact@v4
+        with:
+          name: application-binaries
+          path: dist/
+      - name: Fix binary permissions
+        run: find dist -maxdepth 1 -type f ! -name 'checksums.sha256' -exec chmod +x {} +
+      - name: Run Linux Fidelity Tests
+        run: mise run ci:post-build-test
+        env:
+          CI_BASE_REF: ${{ github.base_ref || github.event.before || 'main' }}
+          TEST_FORMAT: github-actions
+
+  post-build-darwin:
+    needs: [plan, build-binaries]
+    if: needs.plan.result == 'success' && needs.plan.outputs.arch_ok == 'true' && needs.plan.outputs.post_build_darwin == 'true'
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+      - name: Download Compiled Binaries
+        uses: actions/download-artifact@v4
+        with:
+          name: application-binaries
+          path: dist/
+      - name: Fix binary permissions
+        run: find dist -maxdepth 1 -type f ! -name 'checksums.sha256' -exec chmod +x {} +
+      - name: Run macOS Fidelity Tests
+        run: mise run ci:post-build-test
+        env:
+          CI_BASE_REF: ${{ github.base_ref || github.event.before || 'main' }}
+          TEST_FORMAT: github-actions
+
+  post-build-windows:
+    needs: [plan, build-binaries]
+    if: needs.plan.result == 'success' && needs.plan.outputs.arch_ok == 'true' && needs.plan.outputs.post_build_windows == 'true'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+      - name: Download Compiled Binaries
+        uses: actions/download-artifact@v4
+        with:
+          name: application-binaries
+          path: dist/
+      - name: Run Windows Fidelity Tests
+        run: mise run ci:post-build-test
+        env:
+          CI_BASE_REF: ${{ github.base_ref || github.event.before || 'main' }}
+          TEST_FORMAT: github-actions
+
+  # ==========================================
+  # Tier 3: Smart Gatekeeper (Unified Branch Protection Check)
+  # ==========================================
+  ci-gate:
+    needs:
+      - plan
+      - pre-build-linux
+      - pre-build-darwin
+      - pre-build-windows
+      - build-binaries
+      - post-build-linux
+      - post-build-darwin
+      - post-build-windows
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Evaluate Required Checks
+        run: |
+          if [ "${{ needs.plan.result }}" != "success" ]; then
+            echo "ERROR: plan job did not succeed (result=${{ needs.plan.result }})."
+            exit 1
+          fi
+          if [ "${{ needs.plan.outputs.arch_ok }}" != "true" ]; then
+            echo "ERROR: Architecture verification failed (arch_ok=${{ needs.plan.outputs.arch_ok }})."
+            exit 1
+          fi
+          if [ "${{ needs.plan.outputs.has_changes }}" = "false" ]; then
+            echo "No application changes detected and arch check passed. Gatekeeper PASSED."
+            exit 0
+          fi
+
+          REQUIRED='${{ needs.plan.outputs.required_checks }}'
+          echo "Required checks: $REQUIRED"
+
+          RESULTS='{
+            "pre-build-linux": "${{ needs.pre-build-linux.result }}",
+            "pre-build-darwin": "${{ needs.pre-build-darwin.result }}",
+            "pre-build-windows": "${{ needs.pre-build-windows.result }}",
+            "build-binaries": "${{ needs.build-binaries.result }}",
+            "post-build-linux": "${{ needs.post-build-linux.result }}",
+            "post-build-darwin": "${{ needs.post-build-darwin.result }}",
+            "post-build-windows": "${{ needs.post-build-windows.result }}"
+          }'
+
+          FAILED=0
+          for check in $(echo "$REQUIRED" | jq -r '.[]'); do
+            status=$(echo "$RESULTS" | jq -r --arg c "$check" '.[$c]')
+            echo "Checking $check: status=$status"
+            if [ "$status" != "success" ]; then
+              echo "ERROR: Required check $check failed with status: $status"
+              FAILED=1
+            fi
+          done
+
+          if [ $FAILED -ne 0 ]; then
+            echo "Pipeline failed required checks."
+            exit 1
+          fi
+
+          echo "All required checks passed successfully. Gate PASSED."
+          exit 0

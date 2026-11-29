@@ -1,0 +1,74 @@
+# Auto-generated from docs/arch.yaml via `mise run arch:render`. Do not edit by hand.
+direction: down
+
+...@_style
+
+end_user: "End User / Operator\nRuns compiled app and worker\nCLIs on Linux, macOS, or\nWindows." {
+  class: person
+}
+developer_ci: "Developer / CI Runner\nLocal developer or CI engine\n(GitHub Actions, GitLab CI,\nTeamCity)." {
+  class: person
+}
+
+boundary: "agent-native-go [System Boundary]" {
+  class: boundary
+  app: "app CLI\n[Go / Wire · cmd/app]\nMulti-mode calculator, in-memory\nhistory & staged self-updater." {
+    class: runtime
+  }
+  worker: "worker CLI\n[Go · cmd/worker]\nMinimal batch task CLI for\nmulti-binary build & test\nisolation." {
+    class: runtime
+  }
+  ci: "ci Orchestrator\n[Go / Cobra · internal/tools/ci]\nVendor-neutral planner, AST test\nselector, builder & arch checker." {
+    class: tooling
+  }
+}
+
+matlab: "MATLAB CLI\n[Local subprocess (-batch)]" {
+  class: external
+}
+claude: "Claude Code CLI\n[Local subprocess (-p)]" {
+  class: external
+}
+agy: "Agy CLI\n[Local subprocess (-p)]" {
+  class: external
+}
+host_os: "Host OS & Terminal\n[Filesystem / stdio]" {
+  class: external
+}
+git_go: "Git & Go Toolchain\n[git, go, gotestsum]" {
+  class: external
+}
+
+end_user -> boundary.app: "calc, history, update, version" {
+  class: edge
+}
+end_user -> boundary.worker: "--task, --count, --version" {
+  class: edge
+}
+developer_ci -> boundary.ci: "plan, test, build, arch check" {
+  class: edge
+}
+boundary.app -> matlab: "os/exec (-batch)" {
+  class: edge
+}
+boundary.app -> claude: "os/exec (-p)" {
+  class: edge
+}
+boundary.app -> agy: "os/exec (-p)" {
+  class: edge
+}
+boundary.app -> host_os: "File staging & stdio" {
+  class: edge
+}
+boundary.worker -> host_os: "stdout" {
+  class: edge
+}
+boundary.ci -> git_go: "Diffs, AST, build & test" {
+  class: edge
+}
+boundary.ci -> boundary.app: "Cross-compiles to dist/" {
+  class: edge_build
+}
+boundary.ci -> boundary.worker: "Cross-compiles to dist/" {
+  class: edge_build
+}

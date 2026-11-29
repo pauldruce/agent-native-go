@@ -1,0 +1,29 @@
+package history_test
+
+import (
+	"testing"
+
+	"github.com/pauldruce/agent-native-go/internal/adaptors/external/filesystems/storage/history"
+	"github.com/pauldruce/agent-native-go/internal/entities"
+)
+
+func TestMemoryStore(t *testing.T) {
+	s := history.New()
+
+	_ = s.Save(entities.Record{Operation: "add", Result: 5})
+	_ = s.Save(entities.Record{Operation: "mul", Result: 20})
+
+	recent, err := s.GetRecent(1)
+	if err != nil || len(recent) != 1 {
+		t.Fatalf("GetRecent(1) failed: (%v, %v)", recent, err)
+	}
+
+	if recent[0].Operation != "mul" || recent[0].Result != 20 {
+		t.Errorf("unexpected record: %+v", recent[0])
+	}
+
+	all, err := s.GetRecent(10)
+	if err != nil || len(all) != 2 {
+		t.Fatalf("GetRecent(10) failed: (%v, %v)", all, err)
+	}
+}

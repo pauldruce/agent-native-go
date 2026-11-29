@@ -1,0 +1,3 @@
+docs/diagrams/*.svg linguist-generated=true
+**/mockery_mocks_test.go linguist-generated=true
+.githooks/* text eol=lf

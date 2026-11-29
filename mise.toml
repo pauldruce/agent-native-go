@@ -1,0 +1,129 @@
+[settings]
+idiomatic_version_file_enable_tools = ["go"]
+
+[env]
+GOTELEMETRY = "off"
+GOCACHE = "{{config_root}}/.private/go-build"
+GOLANGCI_LINT_CACHE = "{{config_root}}/.private/golangci-lint"
+
+[tools]
+d2 = "0.9.0"
+golangci-lint = "2.9.0"
+"go:golang.org/x/tools/gopls" = "0.23.0"
+
+# -----------------------------------------------------------------------------
+# CI Pipeline Stages
+# -----------------------------------------------------------------------------
+
+[tasks."ci:plan"]
+alias = "plan"
+description = "Analyze changes and output execution plan as JSON"
+run = "go run ./internal/tools/ci plan"
+
+[tasks."ci:pre-build-test"]
+description = "Stage 1: Lints, checks pkg/ APIs, and tests affected packages"
+depends = ["lint", "check:api"]
+run = "go run ./internal/tools/ci test-affected"
+
+[tasks."ci:build"]
+description = "Stage 2: Cross-compiles discovered runtime binaries on Linux for all target platforms"
+run = "go run ./internal/tools/ci build"
+
+[tasks."ci:post-build-test"]
+description = "Stage 3: Runs fidelity system tests against the compiled target binary"
+run = "go run ./internal/tools/ci post-build-test"
+
+[tasks."ci:nightly"]
+alias = "ci:release"
+description = "Nightly/Release: Execute full 3-stage pipeline testing ALL packages across the repository"
+env = { CI_RUN_ALL = "true" }
+depends = ["arch:check", "wire:check", "ci:pre-build-test", "ci:build", "ci:post-build-test"]
+
+# -----------------------------------------------------------------------------
+# Testing Tasks
+# -----------------------------------------------------------------------------
+
+[tasks.test]
+alias = "test:affected"
+description = "Local dev: Run tests strictly on affected packages (including uncommitted changes)"
+run = "go run ./internal/tools/ci test-affected"
+
+[tasks."test:all"]
+description = "Local dev: Run all unit, integration, and system tests across the repository"
+run = "go test -v ./..."
+
+# -----------------------------------------------------------------------------
+# Checks & Linting
+# -----------------------------------------------------------------------------
+
+[tasks.lint]
+description = "Local dev: Run golangci-lint (depguard import boundaries + govet)"
+run = "golangci-lint run ./..."
+
+[tasks."check:imports"]
+description = "Local dev: Verify architectural package import boundaries via depguard"
+run = "golangci-lint run --enable-only=depguard ./..."
+
+[tasks."check:api"]
+description = "Verify backward compatibility of public pkg/ APIs via apidiff"
+run = "go run ./internal/tools/ci check-api"
+
+[tasks.affected]
+description = "Local dev: Calculate affected packages (including uncommitted changes)"
+run = "go run ./internal/tools/ci affected"
+
+[tasks.doctor]
+description = "Inspect and diagnose local external toolchain availability (MATLAB, Claude, etc.)"
+run = "go run ./internal/tools/ci doctor"
+
+[tasks."arch:map"]
+description = "Display C4 L1/L2 architecture map with live derived package counts and doc links"
+run = "go run ./internal/tools/ci arch map"
+
+[tasks."arch:inspect"]
+description = "Inspect a container, external system, or Go package with linked doc excerpt and imports"
+run = "go run ./internal/tools/ci arch inspect"
+
+[tasks."arch:render"]
+description = "Generate committed D2 C4 diagram sources and SVGs from docs/arch.yaml"
+run = "go run ./internal/tools/ci arch render"
+
+[tasks."arch:check"]
+description = "Verify docs/arch.yaml, doc anchors/naming, SVG freshness, reachability, and toolchain config"
+run = "go run ./internal/tools/ci arch check"
+
+[tasks."hooks:install"]
+description = "Install opt-in repository git hooks (.githooks/pre-commit)"
+run = "git config core.hooksPath .githooks"
+
+# -----------------------------------------------------------------------------
+# Code Generation & Dependencies
+# -----------------------------------------------------------------------------
+
+[tasks."mocks:generate"]
+description = "Clean and regenerate co-located mockery_mocks_test.go files"
+run = "go run ./internal/tools/ci clean-generated --mocks && go tool github.com/vektra/mockery/v3"
+
+[tasks."clean:generated"]
+description = "Safely remove header-verified generated Go files (mocks and wire)"
+run = "go run ./internal/tools/ci clean-generated"
+
+[tasks.deps]
+description = "Display ASCII dependency tree of application packages via goda"
+run = "go tool goda tree './cmd/app:all'"
+
+[tasks."deps:all"]
+description = "Display internal package dependency tree across the entire module"
+run = "go tool goda tree './...:mod'"
+
+[tasks."deps:graph"]
+description = "Generate Mermaid dependency graph sources (deps.mmd / deps.md)"
+run = "mkdir -p dist/graphs && go tool goda graph -type mermaid -nocolor 'test=1(./cmd/app:mod)' | grep -v 'click ' | sed 's|github.com/pauldruce/agent-native-go/||g' > dist/graphs/deps.mmd && printf '```mermaid\\n' > dist/graphs/deps.md && cat dist/graphs/deps.mmd >> dist/graphs/deps.md && printf '```\\n' >> dist/graphs/deps.md"
+
+[tasks.wire]
+description = "Regenerate Google Wire dependency injection code for discovered wireinject packages"
+run = "go run ./internal/tools/ci wire"
+
+[tasks."wire:check"]
+description = "Verify generated wire_gen.go files match wire.go injectors"
+run = "go run ./internal/tools/ci wire-check"

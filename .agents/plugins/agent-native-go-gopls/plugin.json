@@ -1,0 +1,6 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "agent-native-go-gopls",
+  "description": "Connects the project-pinned gopls MCP server via mise for live Go symbol search, references, package APIs, and diagnostics.",
+  "version": "0.1.0"
+}

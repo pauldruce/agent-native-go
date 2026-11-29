@@ -1,0 +1,223 @@
+stages:
+  - plan
+  - pre-build-test
+  - build
+  - post-build-test
+  - gatekeeper
+
+variables:
+  GIT_DEPTH: "0"
+  CI_BASE_REF: "${CI_MERGE_REQUEST_TARGET_BRANCH_NAME:-$CI_COMMIT_BEFORE_SHA}"
+
+# Note: GitLab does not expand dotenv variables in job `rules: if:`; this template
+# enforces fail-closed gating via `script:` early-exit guards plus `when: on_success`
+# on `ci-gate`. True zero-runner skipping requires generated child pipelines.
+
+# ==========================================
+# Tier 1: Planner + Architecture Check (Fast Linux Analysis)
+# ==========================================
+plan:
+  stage: plan
+  tags:
+    - linux
+  script:
+    - go build -o /tmp/ci ./internal/tools/ci
+    - /tmp/ci plan --json > plan.json
+    - echo "HAS_CHANGES=$(jq -r .has_changes plan.json)" >> plan.env
+    - echo "RUN_PRE_BUILD_LINUX=$(jq -r .builds.pre_build_linux plan.json)" >> plan.env
+    - echo "RUN_PRE_BUILD_DARWIN=$(jq -r .builds.pre_build_darwin plan.json)" >> plan.env
+    - echo "RUN_PRE_BUILD_WINDOWS=$(jq -r .builds.pre_build_windows plan.json)" >> plan.env
+    - echo "RUN_BUILD=$(jq -r .builds.compile_binaries plan.json)" >> plan.env
+    - echo "RUN_POST_BUILD_LINUX=$(jq -r .builds.post_build_linux plan.json)" >> plan.env
+    - echo "RUN_POST_BUILD_DARWIN=$(jq -r .builds.post_build_darwin plan.json)" >> plan.env
+    - echo "RUN_POST_BUILD_WINDOWS=$(jq -r .builds.post_build_windows plan.json)" >> plan.env
+    - |
+      if /tmp/ci arch check; then
+        echo "ARCH_OK=true" >> plan.env
+      else
+        echo "ARCH_OK=false" >> plan.env
+      fi
+    - cat plan.env
+  artifacts:
+    when: always
+    reports:
+      dotenv: plan.env
+    paths:
+      - plan.json
+    expire_in: 7 days
+
+# ==========================================
+# Tier 2: Pre-Build Tests (Conditional OS Execution)
+# ==========================================
+pre-build:linux:
+  stage: pre-build-test
+  tags:
+    - linux
+  needs:
+    - plan
+  script:
+    - |
+      if [ "$RUN_PRE_BUILD_LINUX" != "true" ]; then
+        echo "Skipping pre-build:linux (not affected).";
+        exit 0;
+      fi
+    - mise run wire:check
+    - mise run ci:pre-build-test
+  artifacts:
+    when: always
+    reports:
+      junit: report.xml
+
+pre-build:darwin:
+  stage: pre-build-test
+  tags:
+    - macos
+  needs:
+    - plan
+  script:
+    - |
+      if [ "$RUN_PRE_BUILD_DARWIN" != "true" ]; then
+        echo "Skipping pre-build:darwin (not affected).";
+        exit 0;
+      fi
+    - mise run ci:pre-build-test
+  artifacts:
+    when: always
+    reports:
+      junit: report.xml
+
+pre-build:windows:
+  stage: pre-build-test
+  tags:
+    - windows
+  needs:
+    - plan
+  script:
+    - |
+      if [ "$RUN_PRE_BUILD_WINDOWS" != "true" ]; then
+        echo "Skipping pre-build:windows (not affected).";
+        exit 0;
+      fi
+    - mise run ci:pre-build-test
+  artifacts:
+    when: always
+    reports:
+      junit: report.xml
+
+# ==========================================
+# Stage 2: Cross-Compilation Build (Linux Only)
+# ==========================================
+build:cross-compile:
+  stage: build
+  tags:
+    - linux
+  needs:
+    - plan
+    - pre-build:linux
+    - pre-build:darwin
+    - pre-build:windows
+  script:
+    - |
+      if [ "$ARCH_OK" != "true" ] || [ "$RUN_BUILD" != "true" ]; then
+        echo "Skipping build:cross-compile (ARCH_OK=$ARCH_OK, RUN_BUILD=$RUN_BUILD).";
+        exit 0;
+      fi
+    - mise run ci:build
+  artifacts:
+    when: always
+    name: "binaries-$CI_COMMIT_REF_SLUG"
+    paths:
+      - dist/
+    expire_in: 7 days
+
+# ==========================================
+# Stage 3: Post-Build Fidelity Tests (Conditional OS Execution)
+# ==========================================
+system-test:linux:
+  stage: post-build-test
+  tags:
+    - linux
+  needs:
+    - plan
+    - build:cross-compile
+  script:
+    - |
+      if [ "$ARCH_OK" != "true" ] || [ "$RUN_POST_BUILD_LINUX" != "true" ]; then
+        echo "Skipping system-test:linux (ARCH_OK=$ARCH_OK, RUN_POST_BUILD_LINUX=$RUN_POST_BUILD_LINUX).";
+        exit 0;
+      fi
+    - find dist -maxdepth 1 -type f ! -name 'checksums.sha256' -exec chmod +x {} +
+    - mise run ci:post-build-test
+  artifacts:
+    when: always
+    reports:
+      junit: system-report.xml
+
+system-test:darwin:
+  stage: post-build-test
+  tags:
+    - macos
+  needs:
+    - plan
+    - build:cross-compile
+  script:
+    - |
+      if [ "$ARCH_OK" != "true" ] || [ "$RUN_POST_BUILD_DARWIN" != "true" ]; then
+        echo "Skipping system-test:darwin (ARCH_OK=$ARCH_OK, RUN_POST_BUILD_DARWIN=$RUN_POST_BUILD_DARWIN).";
+        exit 0;
+      fi
+    - find dist -maxdepth 1 -type f ! -name 'checksums.sha256' -exec chmod +x {} +
+    - mise run ci:post-build-test
+  artifacts:
+    when: always
+    reports:
+      junit: system-report.xml
+
+system-test:windows:
+  stage: post-build-test
+  tags:
+    - windows
+  needs:
+    - plan
+    - build:cross-compile
+  script:
+    - |
+      if [ "$ARCH_OK" != "true" ] || [ "$RUN_POST_BUILD_WINDOWS" != "true" ]; then
+        echo "Skipping system-test:windows (ARCH_OK=$ARCH_OK, RUN_POST_BUILD_WINDOWS=$RUN_POST_BUILD_WINDOWS).";
+        exit 0;
+      fi
+    - mise run ci:post-build-test
+  artifacts:
+    when: always
+    reports:
+      junit: system-report.xml
+
+# ==========================================
+# Tier 3: Smart Gatekeeper (Unified Merge Request Approval)
+# ==========================================
+ci-gate:
+  stage: gatekeeper
+  tags:
+    - linux
+  needs:
+    - plan
+    - pre-build:linux
+    - pre-build:darwin
+    - pre-build:windows
+    - build:cross-compile
+    - system-test:linux
+    - system-test:darwin
+    - system-test:windows
+  when: on_success
+  script:
+    - |
+      if [ "$ARCH_OK" != "true" ] || [ -z "$HAS_CHANGES" ]; then
+        echo "ERROR: Pipeline failed architecture or plan gate (ARCH_OK=$ARCH_OK, HAS_CHANGES=$HAS_CHANGES)."
+        exit 1
+      fi
+      if [ "$HAS_CHANGES" = "false" ]; then
+        echo "No application changes detected and arch check passed. Gatekeeper PASSED."
+        exit 0
+      fi
+      echo "All scheduled pipeline stages and arch check passed. Gatekeeper PASSED."
+      exit 0

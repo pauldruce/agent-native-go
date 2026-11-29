@@ -1,0 +1,9 @@
+#!/bin/sh
+set -eu
+
+staged=$(git diff --cached --name-only || true)
+[ -z "$staged" ] && exit 0
+
+printf '%s\n' "$staged" | grep -Eq '(\.go$|\.md$|^docs/|^go\.mod$|^go\.sum$|^mise\.toml$|^\.golangci\.yml$)' || exit 0
+
+exec mise exec -- go run ./internal/tools/ci pre-commit

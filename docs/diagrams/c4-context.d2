@@ -1,0 +1,53 @@
+# Auto-generated from docs/arch.yaml via `mise run arch:render`. Do not edit by hand.
+direction: right
+
+...@_style
+
+end_user: "End User / Operator\nRuns compiled app and worker\nCLIs on Linux, macOS, or\nWindows." {
+  class: person
+}
+developer_ci: "Developer / CI Runner\nLocal developer or CI engine\n(GitHub Actions, GitLab CI,\nTeamCity)." {
+  class: person
+}
+
+agent_native_go: "agent-native-go\n[Software System]\nMulti-binary Go CLI template with\nvendor-neutral CI orchestration" {
+  class: system
+}
+
+matlab: "MATLAB CLI\n[Local subprocess (-batch)]" {
+  class: external
+}
+claude: "Claude Code CLI\n[Local subprocess (-p)]" {
+  class: external
+}
+agy: "Agy CLI\n[Local subprocess (-p)]" {
+  class: external
+}
+host_os: "Host OS & Terminal\n[Filesystem / stdio]" {
+  class: external
+}
+git_go: "Git & Go Toolchain\n[git, go, gotestsum]" {
+  class: external
+}
+
+end_user -> agent_native_go: "Runs app & worker CLIs" {
+  class: edge
+}
+developer_ci -> agent_native_go: "Plans, tests, builds & checks" {
+  class: edge
+}
+agent_native_go -> matlab: "os/exec (-batch)" {
+  class: edge
+}
+agent_native_go -> claude: "os/exec (-p)" {
+  class: edge
+}
+agent_native_go -> agy: "os/exec (-p)" {
+  class: edge
+}
+agent_native_go -> host_os: "File staging & stdio" {
+  class: edge
+}
+agent_native_go -> git_go: "Diffs, AST, build & test" {
+  class: edge
+}

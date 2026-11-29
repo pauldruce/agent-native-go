@@ -1,0 +1,33 @@
+# Binaries and build artifacts
+dist/
+bin/
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+
+# Test artifacts
+*.test
+*.out
+report.xml
+system-report.xml
+plan.json
+affected_packages.txt
+.teamcity/target/
+
+# Generated diagrams and graphs
+*.d2
+*.svg
+*.png
+.graphs/
+!docs/diagrams/*.d2
+!docs/diagrams/*.svg
+
+# Go cache / vendor / project-local scratch
+vendor/
+.private/
+
+# OS files
+.DS_Store
+Thumbs.db

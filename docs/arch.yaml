@@ -1,0 +1,133 @@
+# Layout-agnostic C4 L1/L2 architecture manifest.
+# Used by `go run ./internal/tools/ci arch <map|inspect|render|check>`.
+
+system:
+  id: agent-native-go
+  name: agent-native-go
+  description: Multi-binary Go CLI template with vendor-neutral CI orchestration
+  doc: docs/architecture.md#c4-level-1-system-context
+
+diagrams:
+  dir: docs/diagrams
+  context: c4-context.d2
+  containers: c4-containers.d2
+
+docs:
+  root_allowlist:
+    - README.md
+    - CONTRIBUTING.md
+    - AGENTS.md
+    - CHANGELOG.md
+
+external_io_allowlist: []
+
+actors:
+  - id: end-user
+    name: End User / Operator
+    description: Runs compiled app and worker CLIs on Linux, macOS, or Windows.
+    context_label: Runs app & worker CLIs
+    uses:
+      - target: app
+        label: calc, history, update, version
+      - target: worker
+        label: --task, --count, --version
+
+  - id: developer-ci
+    name: Developer / CI Runner
+    description: Local developer or CI engine (GitHub Actions, GitLab CI, TeamCity).
+    context_label: Plans, tests, builds & checks
+    uses:
+      - target: ci
+        label: plan, test, build, arch check
+
+systems:
+  - id: matlab
+    name: MATLAB CLI
+    technology: Local subprocess (-batch)
+    description: Evaluates MATLAB expressions non-interactively.
+    doc: docs/architecture.md#c4-level-1-system-context
+    adaptors:
+      - internal/adaptors/external/matlab
+
+  - id: claude
+    name: Claude Code CLI
+    technology: Local subprocess (-p)
+    description: Handles prompt-based vibe calculations.
+    doc: docs/architecture.md#c4-level-1-system-context
+    adaptors:
+      - internal/adaptors/external/claudecode
+
+  - id: agy
+    name: Agy CLI
+    technology: Local subprocess (-p)
+    description: Default vibe calculation backend.
+    doc: docs/architecture.md#c4-level-1-system-context
+    adaptors:
+      - internal/adaptors/calculator/vibe
+
+  - id: host-os
+    name: Host OS & Terminal
+    technology: Filesystem / stdio
+    description: Staged atomic file updates, OS paths, and stdout/stderr.
+    doc: docs/architecture.md#c4-level-1-system-context
+    adaptors:
+      - internal/adaptors/updater/filesystem
+      - internal/adaptors/external/platform/display
+      - internal/adaptors/external/filesystems/storage/history
+      - internal/dependencies
+
+  - id: git-go
+    name: Git & Go Toolchain
+    technology: git, go, gotestsum
+    description: Diff inspection, compilation, and test execution.
+    doc: docs/architecture.md#c4-level-1-system-context
+    adaptors:
+      - internal/tools/ci/...
+
+containers:
+  - id: app
+    name: app CLI
+    technology: Go / Wire
+    role: runtime
+    description: Multi-mode calculator, in-memory history & staged self-updater.
+    entrypoint: cmd/app
+    doc: docs/architecture.md#c4-level-2-containers
+    system_tests:
+      - tests/system
+    uses:
+      - target: matlab
+        label: os/exec (-batch)
+      - target: claude
+        label: os/exec (-p)
+      - target: agy
+        label: os/exec (-p)
+      - target: host-os
+        label: File staging & stdio
+
+  - id: worker
+    name: worker CLI
+    technology: Go
+    role: runtime
+    description: Minimal batch task CLI for multi-binary build & test isolation.
+    entrypoint: cmd/worker
+    doc: docs/architecture.md#c4-level-2-containers
+    system_tests:
+      - tests/system/worker
+    uses:
+      - target: host-os
+        label: stdout
+
+  - id: ci
+    name: ci Orchestrator
+    technology: Go / Cobra
+    role: tooling
+    description: Vendor-neutral planner, AST test selector, builder & arch checker.
+    entrypoint: internal/tools/ci
+    doc: docs/architecture.md#c4-level-2-containers
+    uses:
+      - target: git-go
+        label: Diffs, AST, build & test
+      - target: app
+        label: Cross-compiles to dist/
+      - target: worker
+        label: Cross-compiles to dist/

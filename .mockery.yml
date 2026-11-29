@@ -1,0 +1,9 @@
+all: true
+filename: 'mockery_mocks_test.go'
+log-level: info
+pkgname: '{{.SrcPackageName}}_test'
+packages:
+  github.com/pauldruce/agent-native-go/internal:
+    config:
+      recursive: true
+      dir: '{{.InterfaceDir}}'

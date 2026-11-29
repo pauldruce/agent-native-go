@@ -1,0 +1,225 @@
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - depguard
+    - govet
+  settings:
+    depguard:
+      # Dotted module path ensures $gostd only matches Go stdlib, so
+      # list-mode: strict + allow: enforces Clean Architecture boundaries alone.
+      rules:
+        # =====================================================================
+        # 1. Clean Architecture Layers (Production, Innermost -> Outermost)
+        # =====================================================================
+
+        layer-entities:
+          list-mode: strict
+          files:
+            - "**/internal/entities/**"
+            - "!$test"
+          allow:
+            - "$gostd"
+            - "github.com/pauldruce/agent-native-go/internal/entities"
+
+        layer-usecases:
+          list-mode: strict
+          files:
+            - "**/internal/usecases/**"
+            - "!$test"
+          allow:
+            - "$gostd"
+            - "github.com/pauldruce/agent-native-go/internal/entities"
+            - "github.com/pauldruce/agent-native-go/internal/usecases"
+
+        layer-adaptor-calculator:
+          list-mode: strict
+          files:
+            - "**/internal/adaptors/calculator/**"
+            - "!$test"
+          allow:
+            - "$gostd"
+            - "github.com/pauldruce/agent-native-go/internal/entities"
+            - "github.com/pauldruce/agent-native-go/internal/adaptors/calculator"
+
+        layer-adaptor-updater:
+          list-mode: strict
+          files:
+            - "**/internal/adaptors/updater/**"
+            - "!$test"
+          allow:
+            - "$gostd"
+            - "golang.org/x/sys/windows"
+            - "github.com/pauldruce/agent-native-go/internal/entities"
+            - "github.com/pauldruce/agent-native-go/internal/adaptors/updater"
+
+        layer-adaptor-external:
+          list-mode: strict
+          files:
+            - "**/internal/adaptors/external/**"
+            - "!$test"
+          allow:
+            - "$gostd"
+            - "github.com/pauldruce/agent-native-go/internal/entities"
+            - "github.com/pauldruce/agent-native-go/internal/dependencies"
+            - "github.com/pauldruce/agent-native-go/internal/adaptors/external"
+
+        layer-cmd:
+          list-mode: strict
+          files:
+            - "**/cmd/**"
+            - "!$test"
+          allow:
+            - "$gostd"
+            - "github.com/google/wire"
+            - "github.com/pauldruce/agent-native-go/internal/entities"
+            - "github.com/pauldruce/agent-native-go/internal/usecases"
+            - "github.com/pauldruce/agent-native-go/internal/adaptors"
+            - "github.com/pauldruce/agent-native-go/internal/dependencies"
+
+        # =====================================================================
+        # 2. Clean Architecture Layers (Tests)
+        #    Note: generated mocks live in co-located mockery_mocks_test.go
+        #    files (_test package) and are isolated by the Go compiler.
+        # =====================================================================
+
+        test-entities:
+          list-mode: strict
+          files:
+            - "**/internal/entities/*_test.go"
+            - "**/internal/entities/**/*_test.go"
+          allow:
+            - "$gostd"
+            - "github.com/stretchr/testify"
+            - "github.com/pauldruce/agent-native-go/internal/entities"
+            - "github.com/pauldruce/agent-native-go/internal/testutil"
+
+        test-usecases:
+          list-mode: strict
+          files:
+            - "**/internal/usecases/*_test.go"
+            - "**/internal/usecases/**/*_test.go"
+          allow:
+            - "$gostd"
+            - "github.com/stretchr/testify"
+            - "github.com/pauldruce/agent-native-go/internal/entities"
+            - "github.com/pauldruce/agent-native-go/internal/usecases"
+            - "github.com/pauldruce/agent-native-go/internal/testutil"
+
+        test-adaptor-calculator:
+          list-mode: strict
+          files:
+            - "**/internal/adaptors/calculator/*_test.go"
+            - "**/internal/adaptors/calculator/**/*_test.go"
+          allow:
+            - "$gostd"
+            - "github.com/stretchr/testify"
+            - "github.com/pauldruce/agent-native-go/internal/entities"
+            - "github.com/pauldruce/agent-native-go/internal/adaptors/calculator"
+            - "github.com/pauldruce/agent-native-go/internal/testutil"
+
+        test-adaptor-updater:
+          list-mode: strict
+          files:
+            - "**/internal/adaptors/updater/*_test.go"
+            - "**/internal/adaptors/updater/**/*_test.go"
+          allow:
+            - "$gostd"
+            - "golang.org/x/sys/windows"
+            - "github.com/stretchr/testify"
+            - "github.com/pauldruce/agent-native-go/internal/entities"
+            - "github.com/pauldruce/agent-native-go/internal/adaptors/updater"
+            - "github.com/pauldruce/agent-native-go/internal/testutil"
+
+        test-adaptor-external:
+          list-mode: strict
+          files:
+            - "**/internal/adaptors/external/*_test.go"
+            - "**/internal/adaptors/external/**/*_test.go"
+          allow:
+            - "$gostd"
+            - "github.com/stretchr/testify"
+            - "github.com/pauldruce/agent-native-go/internal/entities"
+            - "github.com/pauldruce/agent-native-go/internal/dependencies"
+            - "github.com/pauldruce/agent-native-go/internal/adaptors/external"
+            - "github.com/pauldruce/agent-native-go/internal/testutil"
+
+        # =====================================================================
+        # 3. Fine-Grained Leaf Isolation
+        # =====================================================================
+
+        leaf-basic:
+          files:
+            - "**/internal/adaptors/calculator/basic/**"
+          deny:
+            - pkg: "github.com/pauldruce/agent-native-go/internal/adaptors/calculator/scientific"
+              desc: "Basic calculator leaf package cannot import scientific engine."
+            - pkg: "github.com/pauldruce/agent-native-go/internal/adaptors/calculator/matlab"
+              desc: "Basic calculator leaf package cannot import matlab engine."
+            - pkg: "github.com/pauldruce/agent-native-go/internal/adaptors/calculator/vibe"
+              desc: "Basic calculator leaf package cannot import vibe engine."
+
+        leaf-verifier:
+          files:
+            - "**/internal/adaptors/updater/verifier/**"
+          deny:
+            - pkg: "github.com/pauldruce/agent-native-go/internal/adaptors/updater/filesystem"
+              desc: "Version verifier leaf package cannot import filesystem operations."
+
+        # =====================================================================
+        # 4. Repository Guardrails & Top-Level internal/ Protection
+        # =====================================================================
+
+        guard-pkg-public:
+          files:
+            - "**/pkg/**"
+          deny:
+            - pkg: "github.com/pauldruce/agent-native-go/internal"
+              desc: "Public packages under pkg/ must never import internal/ packages."
+            - pkg: "github.com/pauldruce/agent-native-go/cmd"
+              desc: "Public packages under pkg/ must never import cmd/ entrypoints."
+
+        guard-tools-isolated:
+          files:
+            - "**/*.go"
+            - "!**/internal/tools/**"
+          deny:
+            - pkg: "github.com/pauldruce/agent-native-go/internal/tools"
+              desc: "Non-tool packages and tests must never depend on internal/tools/."
+
+        guard-prod-no-test-helpers:
+          files:
+            - "**/*.go"
+            - "!$test"
+            - "!**/tests/**"
+            - "!**/internal/tools/**"
+            - "!**/internal/testutil/**"
+          deny:
+            - pkg: "github.com/pauldruce/agent-native-go/internal/testutil"
+              desc: "Production code must never import internal/testutil/."
+
+        guard-unregistered-internal:
+          list-mode: strict
+          files:
+            - "**/internal/**"
+            - "!**/internal/entities/**"
+            - "!**/internal/usecases/**"
+            - "!**/internal/adaptors/**"
+            - "!**/internal/dependencies/**"
+            - "!**/internal/testutil/**"
+            - "!**/internal/tools/**"
+          deny:
+            - pkg: "$all"
+              desc: "New top-level internal/* subtrees must be registered in .golangci.yml before use."
+
+        guard-unregistered-adaptors:
+          list-mode: strict
+          files:
+            - "**/internal/adaptors/**"
+            - "!**/internal/adaptors/calculator/**"
+            - "!**/internal/adaptors/updater/**"
+            - "!**/internal/adaptors/external/**"
+          deny:
+            - pkg: "$all"
+              desc: "New internal/adaptors/* subtrees must be registered in .golangci.yml before use."
