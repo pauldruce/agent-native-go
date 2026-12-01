@@ -4,10 +4,6 @@ import (
 	"fmt"
 	"strconv"
 
-	"github.com/pauldruce/agent-native-go/internal/adaptors/calculator/basic"
-	"github.com/pauldruce/agent-native-go/internal/adaptors/calculator/matlab"
-	"github.com/pauldruce/agent-native-go/internal/adaptors/calculator/scientific"
-	"github.com/pauldruce/agent-native-go/internal/adaptors/calculator/vibe"
 	"github.com/pauldruce/agent-native-go/internal/entities"
 )
 
@@ -18,7 +14,7 @@ type BasicEngine interface {
 }
 
 type ScientificEngine interface {
-	Power(a, b int) int
+	Power(a, b int) (int, error)
 }
 
 type MatlabEngine interface {
@@ -36,15 +32,6 @@ type Service struct {
 	vibe       VibeEngine
 }
 
-func New() *Service {
-	return &Service{
-		basic:      basic.New(),
-		scientific: scientific.New(),
-		matlab:     matlab.NewDefault(),
-		vibe:       vibe.NewDefault(),
-	}
-}
-
 func NewWithAllEngines(
 	b BasicEngine,
 	s ScientificEngine,
@@ -58,8 +45,6 @@ func NewWithAllEngines(
 		vibe:       v,
 	}
 }
-
-var defaultService = New()
 
 func (s *Service) Calculate(mode entities.CalcMode, exprOrOp string, args ...int) (string, error) {
 	switch mode {
@@ -94,7 +79,11 @@ func (s *Service) Calculate(mode entities.CalcMode, exprOrOp string, args ...int
 			if len(args) < 2 {
 				return "", fmt.Errorf("pow requires 2 integer operands")
 			}
-			return strconv.Itoa(s.scientific.Power(args[0], args[1])), nil
+			res, err := s.scientific.Power(args[0], args[1])
+			if err != nil {
+				return "", err
+			}
+			return strconv.Itoa(res), nil
 		default:
 			return "", fmt.Errorf("unsupported scientific operation: %s", exprOrOp)
 		}
@@ -108,36 +97,4 @@ func (s *Service) Calculate(mode entities.CalcMode, exprOrOp string, args ...int
 	default:
 		return "", fmt.Errorf("unknown calculation mode: %s", mode)
 	}
-}
-
-func (s *Service) Add(a, b int) int {
-	return s.basic.Add(a, b)
-}
-
-func (s *Service) Multiply(a, b int) int {
-	return s.basic.Multiply(a, b)
-}
-
-func (s *Service) Divide(a, b int) (int, error) {
-	return s.basic.Divide(a, b)
-}
-
-func (s *Service) Power(a, b int) int {
-	return s.scientific.Power(a, b)
-}
-
-func Add(a, b int) int {
-	return defaultService.Add(a, b)
-}
-
-func Multiply(a, b int) int {
-	return defaultService.Multiply(a, b)
-}
-
-func Divide(a, b int) (int, error) {
-	return defaultService.Divide(a, b)
-}
-
-func Power(a, b int) int {
-	return defaultService.Power(a, b)
 }

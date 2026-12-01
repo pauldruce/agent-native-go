@@ -13,10 +13,6 @@ func TestBasicCalculator(t *testing.T) {
 		t.Errorf("Add(2, 3) = %d; want 5", got)
 	}
 
-	if got := eng.Subtract(5, 2); got != 3 {
-		t.Errorf("Subtract(5, 2) = %d; want 3", got)
-	}
-
 	if got := eng.Multiply(4, 3); got != 12 {
 		t.Errorf("Multiply(4, 3) = %d; want 12", got)
 	}

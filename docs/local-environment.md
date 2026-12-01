@@ -33,5 +33,5 @@ Run commands through `mise run` or `mise exec -- <tool>` so these settings apply
 The [.agents/plugins/agent-native-go-gopls/](../.agents/plugins/agent-native-go-gopls/plugin.json) bundle provides a project-scoped `gopls` MCP server via `mise -q exec -- gopls mcp` (`mcp_config.json` for Antigravity, `mcp.json` for Agent Plugins 1.0 clients).
 
 - Antigravity and Agent Plugins 1.0 clients load the plugin automatically when this repository is the active workspace.
-- `go_vulncheck` requires network access and fails in offline sandboxes; `go_search`, `go_file_context`, `go_package_api`, `go_symbol_references`, and `go_diagnostics` run offline.
-- When cloning this template into another repository opened in parallel, rename the plugin folder, `name` in `plugin.json`, and server key in `mcp_config.json` to avoid global name collisions.
+- `go_vulncheck` requires network access and fails in offline sandboxes; `go_diagnostics`, `go_file_context`, `go_package_api`, `go_rename_symbol`, `go_search`, and `go_workspace` run offline.
+- When cloning this template into another repository opened in parallel, rename the plugin folder, `name` in `plugin.json`, and server key in `mcp_config.json` and `mcp.json` to avoid global name collisions.

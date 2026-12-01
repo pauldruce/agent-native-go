@@ -3,6 +3,7 @@
 package plan
 
 import (
+	"bytes"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -239,4 +240,17 @@ func TestSplitChangedFiles(t *testing.T) {
 	proseCode, proseCfg := splitChangedFiles([]string{"/repo/docs/architecture.md", "/repo/AGENTS.md"})
 	assert.Empty(t, proseCode)
 	assert.Empty(t, proseCfg)
+}
+
+func TestNewCmd_JSONFalsePrintsHumanSummary(t *testing.T) {
+	var out bytes.Buffer
+	cmd := NewCmd()
+	cmd.SetOut(&out)
+	cmd.SetArgs([]string{"--all", "--json=false"})
+
+	require.NoError(t, cmd.Execute())
+	got := out.String()
+	assert.Contains(t, got, "==> Plan Summary (FullRun: true)")
+	assert.Contains(t, got, "Gatekeeper Required Checks:")
+	assert.NotContains(t, got, `"is_full_run"`)
 }

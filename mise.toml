@@ -37,7 +37,7 @@ run = "go run ./internal/tools/ci post-build-test"
 alias = "ci:release"
 description = "Nightly/Release: Execute full 3-stage pipeline testing ALL packages across the repository"
 env = { CI_RUN_ALL = "true" }
-depends = ["arch:check", "wire:check", "ci:pre-build-test", "ci:build", "ci:post-build-test"]
+depends = ["arch:check", "wire:check", "check:deadcode", "ci:pre-build-test", "ci:build", "ci:post-build-test"]
 
 # -----------------------------------------------------------------------------
 # Testing Tasks
@@ -67,6 +67,17 @@ run = "golangci-lint run --enable-only=depguard ./..."
 [tasks."check:api"]
 description = "Verify backward compatibility of public pkg/ APIs via apidiff"
 run = "go run ./internal/tools/ci check-api"
+
+[tasks."check:deadcode"]
+description = "Detect unreachable functions across packages and tests via deadcode"
+run = """
+out="$(go tool deadcode -test ./...)"
+if [ -n "$out" ]; then
+  echo "$out"
+  echo "fix: Remove unreachable functions or wire them into a reachable entrypoint/test."
+  exit 1
+fi
+"""
 
 [tasks.affected]
 description = "Local dev: Calculate affected packages (including uncommitted changes)"

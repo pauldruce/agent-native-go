@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/require"
+
 	"github.com/pauldruce/agent-native-go/internal/dependencies"
 )
 
@@ -15,9 +17,9 @@ func TestResolveEnvOverride(t *testing.T) {
 	fakeBin := filepath.Join(tempDir, "fake-matlab")
 	if runtime.GOOS == "windows" {
 		fakeBin += ".cmd"
-		_ = os.WriteFile(fakeBin, []byte("@echo off\r\n"), 0755)
+		require.NoError(t, os.WriteFile(fakeBin, []byte("@echo off\r\n"), 0755))
 	} else {
-		_ = os.WriteFile(fakeBin, []byte("#!/bin/sh\n"), 0755)
+		require.NoError(t, os.WriteFile(fakeBin, []byte("#!/bin/sh\n"), 0755))
 	}
 
 	t.Setenv("MATLAB_R2099A_BIN", fakeBin)
@@ -51,16 +53,19 @@ func TestResolveAll(t *testing.T) {
 
 	foundMatlab := false
 	foundClaude := false
+	foundAgy := false
 	for _, tool := range all {
-		if tool.ToolID == "matlab" {
+		switch tool.ToolID {
+		case "matlab":
 			foundMatlab = true
-		}
-		if tool.ToolID == "claude" {
+		case "claude":
 			foundClaude = true
+		case "agy":
+			foundAgy = true
 		}
 	}
-	if !foundMatlab || !foundClaude {
-		t.Fatalf("expected both matlab and claude in ResolveAll results")
+	if !foundMatlab || !foundClaude || !foundAgy {
+		t.Fatalf("expected matlab, claude, and agy in ResolveAll results")
 	}
 }
 

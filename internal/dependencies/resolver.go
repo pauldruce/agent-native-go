@@ -29,22 +29,68 @@ func Resolve(toolID, version string) ResolvedTool {
 	var checkedPaths []string
 
 	if isLatest(version) {
-		if spec, ok := Catalog[toolID]; ok && len(spec.Versions) > 0 {
-			for i := len(spec.Versions) - 1; i >= 0; i-- {
-				v := spec.Versions[i]
-				if strings.EqualFold(v, "latest") {
-					continue
-				}
-				candidate := Resolve(toolID, v)
-				if candidate.Found {
-					candidate.Version = version
-					return candidate
-				}
-				checkedPaths = append(checkedPaths, candidate.CheckedPaths...)
-			}
+		if res, paths, ok := resolveLatest(toolID, version, checkedPaths); ok {
+			return res
+		} else {
+			checkedPaths = paths
 		}
 	}
 
+	if res, paths, ok := resolveFromEnv(toolID, version, checkedPaths); ok {
+		return res
+	} else {
+		checkedPaths = paths
+	}
+
+	if res, paths, ok := resolveFromPath(toolID, version, checkedPaths); ok {
+		return res
+	} else {
+		checkedPaths = paths
+	}
+
+	if res, paths, ok := resolveFromCatalog(toolID, version, checkedPaths); ok {
+		return res
+	} else {
+		checkedPaths = paths
+	}
+
+	if res, paths, ok := resolveCanonicalPath(toolID, version, checkedPaths); ok {
+		return res
+	} else {
+		checkedPaths = paths
+	}
+
+	return ResolvedTool{
+		ToolID:       toolID,
+		Version:      version,
+		BinaryPath:   "",
+		Found:        false,
+		Source:       "missing",
+		CheckedPaths: checkedPaths,
+	}
+}
+
+func resolveLatest(toolID, version string, checkedPaths []string) (ResolvedTool, []string, bool) {
+	spec, ok := Catalog[toolID]
+	if !ok || len(spec.Versions) == 0 {
+		return ResolvedTool{}, checkedPaths, false
+	}
+	for i := len(spec.Versions) - 1; i >= 0; i-- {
+		v := spec.Versions[i]
+		if strings.EqualFold(v, "latest") {
+			continue
+		}
+		candidate := Resolve(toolID, v)
+		if candidate.Found {
+			candidate.Version = version
+			return candidate, checkedPaths, true
+		}
+		checkedPaths = append(checkedPaths, candidate.CheckedPaths...)
+	}
+	return ResolvedTool{}, checkedPaths, false
+}
+
+func resolveFromEnv(toolID, version string, checkedPaths []string) (ResolvedTool, []string, bool) {
 	envKeys := []string{
 		fmt.Sprintf("%s_%s_BIN", sanitizeEnvName(toolID), sanitizeEnvName(version)),
 	}
@@ -63,11 +109,14 @@ func Resolve(toolID, version string) ResolvedTool {
 					Found:        true,
 					Source:       "env",
 					CheckedPaths: checkedPaths,
-				}
+				}, checkedPaths, true
 			}
 		}
 	}
+	return ResolvedTool{}, checkedPaths, false
+}
 
+func resolveFromPath(toolID, version string, checkedPaths []string) (ResolvedTool, []string, bool) {
 	versionedName := strings.ToLower(fmt.Sprintf("%s-%s", toolID, version))
 	if binPath, err := exec.LookPath(versionedName); err == nil {
 		checkedPaths = append(checkedPaths, binPath)
@@ -78,69 +127,72 @@ func Resolve(toolID, version string) ResolvedTool {
 			Found:        true,
 			Source:       "path",
 			CheckedPaths: checkedPaths,
+		}, checkedPaths, true
+	}
+	return ResolvedTool{}, checkedPaths, false
+}
+
+func resolveFromCatalog(toolID, version string, checkedPaths []string) (ResolvedTool, []string, bool) {
+	spec, ok := Catalog[toolID]
+	if !ok {
+		return ResolvedTool{}, checkedPaths, false
+	}
+	paths, ok := spec.DefaultPaths[runtime.GOOS]
+	if !ok {
+		return ResolvedTool{}, checkedPaths, false
+	}
+	for _, p := range paths {
+		if strings.Contains(p, "%s") {
+			p = fmt.Sprintf(p, version)
+		}
+		expanded := expandPath(p)
+		checkedPaths = append(checkedPaths, expanded)
+		if isExecutableFile(expanded) {
+			return ResolvedTool{
+				ToolID:       toolID,
+				Version:      version,
+				BinaryPath:   expanded,
+				Found:        true,
+				Source:       "default-path",
+				CheckedPaths: checkedPaths,
+			}, checkedPaths, true
 		}
 	}
+	return ResolvedTool{}, checkedPaths, false
+}
 
-	if spec, ok := Catalog[toolID]; ok {
-		if paths, ok := spec.DefaultPaths[runtime.GOOS]; ok {
-			for _, p := range paths {
-				if strings.Contains(p, "%s") {
-					p = fmt.Sprintf(p, version)
-				}
-				expanded := expandPath(p)
-				checkedPaths = append(checkedPaths, expanded)
-				if isExecutableFile(expanded) {
-					return ResolvedTool{
-						ToolID:       toolID,
-						Version:      version,
-						BinaryPath:   expanded,
-						Found:        true,
-						Source:       "default-path",
-						CheckedPaths: checkedPaths,
-					}
-				}
-			}
-		}
-	}
-
+func resolveCanonicalPath(toolID, version string, checkedPaths []string) (ResolvedTool, []string, bool) {
 	canonicalName := strings.ToLower(toolID)
-	if binPath, err := exec.LookPath(canonicalName); err == nil {
-		if isLatest(version) {
-			_ = queryVersion(binPath)
-			checkedPaths = append(checkedPaths, binPath)
-			return ResolvedTool{
-				ToolID:       toolID,
-				Version:      version,
-				BinaryPath:   binPath,
-				Found:        true,
-				Source:       "canonical-path",
-				CheckedPaths: checkedPaths,
-			}
-		}
-
-		out := queryVersion(binPath)
-		if out != "" && versionMatches(out, version) {
-			checkedPaths = append(checkedPaths, binPath)
-			return ResolvedTool{
-				ToolID:       toolID,
-				Version:      version,
-				BinaryPath:   binPath,
-				Found:        true,
-				Source:       "canonical-path",
-				CheckedPaths: checkedPaths,
-			}
-		}
+	binPath, err := exec.LookPath(canonicalName)
+	if err != nil {
+		return ResolvedTool{}, checkedPaths, false
+	}
+	if isLatest(version) {
 		checkedPaths = append(checkedPaths, binPath)
+		return ResolvedTool{
+			ToolID:       toolID,
+			Version:      version,
+			BinaryPath:   binPath,
+			Found:        true,
+			Source:       "canonical-path",
+			CheckedPaths: checkedPaths,
+		}, checkedPaths, true
 	}
 
-	return ResolvedTool{
-		ToolID:       toolID,
-		Version:      version,
-		BinaryPath:   "",
-		Found:        false,
-		Source:       "missing",
-		CheckedPaths: checkedPaths,
+	out := queryVersion(binPath)
+	if out != "" && versionMatches(out, version) {
+		checkedPaths = append(checkedPaths, binPath)
+		return ResolvedTool{
+			ToolID:       toolID,
+			Version:      version,
+			BinaryPath:   binPath,
+			Found:        true,
+			Source:       "canonical-path",
+			CheckedPaths: checkedPaths,
+		}, checkedPaths, true
 	}
+	checkedPaths = append(checkedPaths, binPath)
+	return ResolvedTool{}, checkedPaths, false
 }
 
 func ResolveAll() []ResolvedTool {
@@ -221,9 +273,6 @@ func queryVersion(binPath string) string {
 }
 
 func versionMatches(output, version string) bool {
-	if isLatest(version) {
-		return true
-	}
 	return strings.Contains(strings.ToLower(output), strings.ToLower(version))
 }
 

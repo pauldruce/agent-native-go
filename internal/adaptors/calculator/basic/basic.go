@@ -2,7 +2,6 @@ package basic
 
 import "errors"
 
-
 type Engine struct{}
 
 func New() *Engine {
@@ -11,10 +10,6 @@ func New() *Engine {
 
 func (e *Engine) Add(a, b int) int {
 	return a + b
-}
-
-func (e *Engine) Subtract(a, b int) int {
-	return a - b
 }
 
 func (e *Engine) Multiply(a, b int) int {

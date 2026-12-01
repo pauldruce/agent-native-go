@@ -3,6 +3,7 @@ package plan
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"sort"
@@ -55,7 +56,14 @@ func NewCmd() *cobra.Command {
 Specifies which platform builds (Linux, macOS, Windows) and dependencies (MATLAB, Claude)
 require execution, and defines the required checks for the gatekeeper.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			baseRefFlag, _ := cmd.Flags().GetString("base-ref")
+			var baseRefFlag string
+			if cmd.Flags().Lookup("base-ref") != nil {
+				var err error
+				baseRefFlag, err = cmd.Flags().GetString("base-ref")
+				if err != nil {
+					return err
+				}
+			}
 			plan, err := ComputePlan(PlanOptions{
 				BaseRef: baseRefFlag,
 				RunAll:  runAll,
@@ -75,10 +83,10 @@ require execution, and defines the required checks for the gatekeeper.`,
 				}
 			}
 
-			if asJSON || outputFile == "" {
-				fmt.Println(string(data))
+			if asJSON {
+				_, _ = fmt.Fprintln(cmd.OutOrStdout(), string(data))
 			} else {
-				printHumanSummary(plan)
+				printHumanSummary(cmd.OutOrStdout(), plan)
 			}
 			return nil
 		},
@@ -92,9 +100,11 @@ require execution, and defines the required checks for the gatekeeper.`,
 }
 
 func ComputePlan(opts PlanOptions) (*Plan, error) {
-	baseRef := shared.ResolveBaseRef(opts.BaseRef)
-	isFull := shared.IsFullRun(opts.RunAll)
+	if shared.IsFullRun(opts.RunAll) {
+		return computeFullPlan(), nil
+	}
 
+	baseRef := shared.ResolveBaseRef(opts.BaseRef)
 	root := shared.FindModuleRoot()
 	modInfo, err := shared.ReadGoMod(root)
 	if err != nil {
@@ -107,10 +117,6 @@ func ComputePlan(opts PlanOptions) (*Plan, error) {
 	runtimeMains, err := shared.DiscoverRuntimeMains(root)
 	if err != nil {
 		return nil, fmt.Errorf("failed to discover runtime binaries: %w", err)
-	}
-
-	if isFull {
-		return computeFullPlan(allPkgs), nil
 	}
 
 	changedFiles, err := affected.CollectAllChangedFilesUnfiltered(baseRef)
@@ -137,18 +143,12 @@ func ComputePlan(opts PlanOptions) (*Plan, error) {
 	return computeIncrementalPlan(codeFiles, affectedPkgs, allPkgs, modInfo.ModulePath, runtimeMains, len(configFiles) > 0), nil
 }
 
-func computeFullPlan(allPkgs []shared.PackageInfo) *Plan {
+func computeFullPlan() *Plan {
 	var deps []DependencyPlan
-	for toolID, spec := range dependencies.Catalog {
-		version := "latest"
-		if len(spec.Versions) > 0 {
-			version = spec.Versions[len(spec.Versions)-1]
+	for toolID := range dependencies.Catalog {
+		if dep, ok := resolveCatalogDependency(toolID); ok {
+			deps = append(deps, dep)
 		}
-		deps = append(deps, DependencyPlan{
-			ID:          toolID,
-			DisplayName: spec.DisplayName,
-			Version:     version,
-		})
 	}
 	sort.Slice(deps, func(i, j int) bool {
 		return deps[i].ID < deps[j].ID
@@ -188,73 +188,11 @@ func computeIncrementalPlan(
 	runtimeMains []shared.RuntimeBinary,
 	hasConfigChanges bool,
 ) *Plan {
-	var hasUnitTests bool
-	var hasToolingOrConfig bool
-	var hasBinaries bool
-	var hasSystemTests bool
-	depsMap := make(map[string]bool)
+	hasUnitTests, hasToolingOrConfig, hasBinaries, hasSystemTests, depsMap := collectAffectedSignals(
+		affectedPkgs, allPkgs, modPath, runtimeMains, hasConfigChanges,
+	)
 
-	if hasConfigChanges {
-		hasToolingOrConfig = true
-	}
-
-	binaryImports := make(map[string]bool, len(runtimeMains))
-	for _, b := range runtimeMains {
-		binaryImports[b.ImportPath] = true
-	}
-
-	pkgMap := make(map[string]shared.PackageInfo, len(allPkgs))
-	for _, p := range allPkgs {
-		pkgMap[p.ImportPath] = p
-	}
-
-	toolsPrefix := modPath + "/internal/tools"
-	sysTestPrefix := modPath + "/tests/system"
-
-	for _, p := range affectedPkgs {
-		if p == toolsPrefix || strings.HasPrefix(p, toolsPrefix+"/") {
-			hasToolingOrConfig = true
-			continue
-		}
-		if pkgInfo, ok := pkgMap[p]; p == sysTestPrefix || strings.HasPrefix(p, sysTestPrefix+"/") || (ok && len(pkgInfo.Artifacts) > 0) {
-			hasSystemTests = true
-			continue
-		}
-		if binaryImports[p] {
-			hasBinaries = true
-		}
-		hasUnitTests = true
-
-		if pkgInfo, ok := pkgMap[p]; ok {
-			for _, imp := range append(pkgInfo.Imports, pkgInfo.TestImports...) {
-				if strings.Contains(imp, "matlab") {
-					depsMap["matlab"] = true
-				}
-				if strings.Contains(imp, "claudecode") || strings.Contains(imp, "vibe") {
-					depsMap["claude"] = true
-				}
-			}
-		}
-	}
-
-	deps := []DependencyPlan{}
-	for toolID := range depsMap {
-		if spec, ok := dependencies.Catalog[toolID]; ok {
-			version := "latest"
-			if len(spec.Versions) > 0 {
-				version = spec.Versions[len(spec.Versions)-1]
-			}
-			deps = append(deps, DependencyPlan{
-				ID:          toolID,
-				DisplayName: spec.DisplayName,
-				Version:     version,
-			})
-		}
-	}
-	sort.Slice(deps, func(i, j int) bool {
-		return deps[i].ID < deps[j].ID
-	})
-
+	deps := resolveDependencies(depsMap)
 	hasDarwin, hasWindows := detectOSSpecificNeeds(changedFiles)
 
 	builds := BuildsPlan{
@@ -267,6 +205,90 @@ func computeIncrementalPlan(
 		PostBuildWindows: hasSystemTests && (hasWindows || hasBinaries),
 	}
 
+	return &Plan{
+		HasChanges:     true,
+		IsFullRun:      false,
+		Builds:         builds,
+		Dependencies:   deps,
+		RequiredChecks: buildChecksList(builds),
+	}
+}
+
+func collectAffectedSignals(
+	affectedPkgs []string,
+	allPkgs []shared.PackageInfo,
+	modPath string,
+	runtimeMains []shared.RuntimeBinary,
+	hasConfigChanges bool,
+) (hasUnitTests, hasToolingOrConfig, hasBinaries, hasSystemTests bool, depsMap map[string]bool) {
+	depsMap = make(map[string]bool)
+	hasToolingOrConfig = hasConfigChanges
+
+	binaryImports := make(map[string]bool, len(runtimeMains))
+	for _, b := range runtimeMains {
+		binaryImports[b.ImportPath] = true
+	}
+
+	pkgMap := make(map[string]shared.PackageInfo, len(allPkgs))
+	for _, p := range allPkgs {
+		pkgMap[p.ImportPath] = p
+	}
+
+	toolsPrefix := modPath + "/internal/tools"
+	markDep := func(imp string) {
+		if strings.Contains(imp, "matlab") {
+			depsMap["matlab"] = true
+		}
+		if strings.Contains(imp, "claudecode") || strings.Contains(imp, "vibe") {
+			depsMap["claude"] = true
+		}
+	}
+
+	for _, p := range affectedPkgs {
+		if p == toolsPrefix || strings.HasPrefix(p, toolsPrefix+"/") {
+			hasToolingOrConfig = true
+			continue
+		}
+		pkgInfo, hasPkg := pkgMap[p]
+		var artifacts []string
+		if hasPkg {
+			artifacts = pkgInfo.Artifacts
+		}
+		if shared.IsSystemTestPackage(shared.RelImportPath(modPath, p), artifacts) {
+			hasSystemTests = true
+			continue
+		}
+		if binaryImports[p] {
+			hasBinaries = true
+		}
+		hasUnitTests = true
+
+		if hasPkg {
+			for _, imp := range pkgInfo.Imports {
+				markDep(imp)
+			}
+			for _, imp := range pkgInfo.TestImports {
+				markDep(imp)
+			}
+		}
+	}
+	return hasUnitTests, hasToolingOrConfig, hasBinaries, hasSystemTests, depsMap
+}
+
+func resolveDependencies(depsMap map[string]bool) []DependencyPlan {
+	deps := []DependencyPlan{}
+	for toolID := range depsMap {
+		if dep, ok := resolveCatalogDependency(toolID); ok {
+			deps = append(deps, dep)
+		}
+	}
+	sort.Slice(deps, func(i, j int) bool {
+		return deps[i].ID < deps[j].ID
+	})
+	return deps
+}
+
+func buildChecksList(builds BuildsPlan) []string {
 	var checks []string
 	if builds.PreBuildLinux {
 		checks = append(checks, "pre-build-linux")
@@ -289,14 +311,7 @@ func computeIncrementalPlan(
 	if builds.PostBuildWindows {
 		checks = append(checks, "post-build-windows")
 	}
-
-	return &Plan{
-		HasChanges:     true,
-		IsFullRun:      false,
-		Builds:         builds,
-		Dependencies:   deps,
-		RequiredChecks: checks,
-	}
+	return checks
 }
 
 func detectOSSpecificNeeds(changedFiles []string) (bool, bool) {
@@ -350,30 +365,41 @@ func detectOSSpecificNeeds(changedFiles []string) (bool, bool) {
 
 func splitChangedFiles(files []string) (codeFiles []string, configFiles []string) {
 	for _, f := range files {
-		clean := filepath.ToSlash(f)
-		base := filepath.Base(clean)
+		base := filepath.Base(filepath.ToSlash(f))
 		switch {
 		case base == ".golangci.yml" || base == "mise.toml":
 			configFiles = append(configFiles, f)
-		case strings.HasSuffix(clean, ".go") ||
-			base == "go.mod" ||
-			base == "go.sum" ||
-			strings.Contains(clean, "/dist/") ||
-			strings.HasPrefix(clean, "dist/"):
+		case shared.IsCodeOrArtifactFile(f):
 			codeFiles = append(codeFiles, f)
 		}
 	}
 	return codeFiles, configFiles
 }
 
-func printHumanSummary(p *Plan) {
-	fmt.Printf("==> Plan Summary (FullRun: %t)\n", p.IsFullRun)
-	fmt.Printf("    Has Changes: %t\n", p.HasChanges)
-	fmt.Printf("    Pre-Build Tests: Linux=%t, Darwin=%t, Windows=%t\n",
+func resolveCatalogDependency(toolID string) (DependencyPlan, bool) {
+	spec, ok := dependencies.Catalog[toolID]
+	if !ok {
+		return DependencyPlan{}, false
+	}
+	version := "latest"
+	if len(spec.Versions) > 0 {
+		version = spec.Versions[len(spec.Versions)-1]
+	}
+	return DependencyPlan{
+		ID:          toolID,
+		DisplayName: spec.DisplayName,
+		Version:     version,
+	}, true
+}
+
+func printHumanSummary(w io.Writer, p *Plan) {
+	_, _ = fmt.Fprintf(w, "==> Plan Summary (FullRun: %t)\n", p.IsFullRun)
+	_, _ = fmt.Fprintf(w, "    Has Changes: %t\n", p.HasChanges)
+	_, _ = fmt.Fprintf(w, "    Pre-Build Tests: Linux=%t, Darwin=%t, Windows=%t\n",
 		p.Builds.PreBuildLinux, p.Builds.PreBuildDarwin, p.Builds.PreBuildWindows)
-	fmt.Printf("    Compile Binaries: %t\n", p.Builds.CompileBinaries)
-	fmt.Printf("    Post-Build Tests: Linux=%t, Darwin=%t, Windows=%t\n",
+	_, _ = fmt.Fprintf(w, "    Compile Binaries: %t\n", p.Builds.CompileBinaries)
+	_, _ = fmt.Fprintf(w, "    Post-Build Tests: Linux=%t, Darwin=%t, Windows=%t\n",
 		p.Builds.PostBuildLinux, p.Builds.PostBuildDarwin, p.Builds.PostBuildWindows)
-	fmt.Printf("    Dependencies to Get: %v\n", p.Dependencies)
-	fmt.Printf("    Gatekeeper Required Checks: %v\n", p.RequiredChecks)
+	_, _ = fmt.Fprintf(w, "    Dependencies to Get: %v\n", p.Dependencies)
+	_, _ = fmt.Fprintf(w, "    Gatekeeper Required Checks: %v\n", p.RequiredChecks)
 }

@@ -1,7 +1,7 @@
 # Diagram Formats for Coding Agents vs. Human Readers
 
 * **Date:** 2026-11-28
-* **Context:** Evidence gathered while choosing a single C4 diagram format for `go-pipeline-template` (`docs/arch.yaml` + D2 -> `.svg` vs. `.png` vs. inline Mermaid vs. LikeC4).
+* **Context:** Evidence gathered while choosing a single C4 diagram format for `agent-native-go` (`docs/arch.yaml` + D2 -> `.svg` vs. `.png` vs. inline Mermaid vs. LikeC4).
 
 ---
 
@@ -24,7 +24,7 @@ Recent evaluations of Vision-Language Models (VLMs) and LLMs on software diagram
 
 ---
 
-## 3. Direct Local Observations in `go-pipeline-template`
+## 3. Direct Local Observations in `agent-native-go`
 
 Measurements and operational issues observed directly on this repository:
 
@@ -38,11 +38,11 @@ Measurements and operational issues observed directly on this repository:
 
 ---
 
-## 4. Decision Applied to `go-pipeline-template`
+## 4. Decision Applied to `agent-native-go`
 
 1. **Agents read source syntax, not rendered images**: Agents parse relationships from `docs/arch.yaml` and `docs/diagrams/*.d2` (and use `gopls` for L3/L4 Go code).
 2. **Humans view D2 -> committed `.svg`**: Keeps D2's ELK layout quality, native GitHub/GitLab display, and text-diffable commits without binary `.png` bloat or cross-OS raster drift.
 3. **Guard against SVG token noise**: Add `docs/diagrams/*.svg` to `.rgignore` and keep `AGENTS.md` explicit that agents should read `docs/arch.yaml` / `.d2` rather than `.svg` XML.
 4. **Freshness check**: `arch check` verifies `.d2` matches `docs/arch.yaml` and `.svg` carries the matching `.d2` SHA-256 hash, so CI does not need to re-render or pixel-diff images.
 5. **Retire competing toolchains**: Retire `docs/likec4/` and unused `mermaid-cli` from active maintenance.
-6. **Future LikeC4 revisit criteria**: `go-pipeline-template` styles D2’s dark layout using `docs/diagrams/_style.d2` as the single styling file with zero styling hardcoded in Go. Revisit native LikeC4 CLI only if you later need interactive click-to-drill-down UI views, built-in framework/cloud icons, or already standardize on Node.js + Playwright in CI.
+6. **Future LikeC4 revisit criteria**: `agent-native-go` styles D2’s dark layout using `docs/diagrams/_style.d2` as the single styling file with zero styling hardcoded in Go. Revisit native LikeC4 CLI only if you later need interactive click-to-drill-down UI views, built-in framework/cloud icons, or already standardize on Node.js + Playwright in CI.

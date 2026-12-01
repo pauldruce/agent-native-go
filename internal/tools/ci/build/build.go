@@ -45,11 +45,6 @@ then generates cryptographic SHA-256 checksums.`,
 	return cmd
 }
 
-// BuiltArtifact tracks a generated binary for checksum generation.
-type BuiltArtifact struct {
-	BinaryName string
-}
-
 // CrossCompile builds all discovered runtime binaries in the current repository root.
 func CrossCompile(version, outputDir string) error {
 	return CrossCompileInDir(shared.FindModuleRoot(), version, outputDir)
@@ -74,7 +69,7 @@ func CrossCompileInDir(root, version, outputDir string) error {
 		return fmt.Errorf("failed to create output dir: %w", err)
 	}
 
-	var artifacts []BuiltArtifact
+	var artifacts []string
 
 	fmt.Printf("==> Cross-compiling application (Version: %s) into %s/\n", version, resolvedOutDir)
 
@@ -90,7 +85,7 @@ func CrossCompileInDir(root, version, outputDir string) error {
 			}
 			binName := fmt.Sprintf("%s-%s-%s%s", prog.Name, t.OS, t.Arch, ext)
 			outPath := filepath.Join(resolvedOutDir, binName)
-			artifacts = append(artifacts, BuiltArtifact{BinaryName: binName})
+			artifacts = append(artifacts, binName)
 
 			fmt.Printf("--> Compiling %s for %s/%s -> %s\n", prog.Name, t.OS, t.Arch, outPath)
 
@@ -117,7 +112,7 @@ func CrossCompileInDir(root, version, outputDir string) error {
 	return generateChecksums(resolvedOutDir, artifacts)
 }
 
-func generateChecksums(outputDir string, artifacts []BuiltArtifact) (err error) {
+func generateChecksums(outputDir string, artifacts []string) (err error) {
 	checksumFilePath := filepath.Join(outputDir, "checksums.sha256")
 	checksumFile, err := os.Create(checksumFilePath)
 	if err != nil {
@@ -130,8 +125,8 @@ func generateChecksums(outputDir string, artifacts []BuiltArtifact) (err error) 
 	}()
 
 	fmt.Println("==> Generating SHA256 checksums (pure Go)...")
-	for _, art := range artifacts {
-		binPath := filepath.Join(outputDir, art.BinaryName)
+	for _, binName := range artifacts {
+		binPath := filepath.Join(outputDir, binName)
 		f, err := os.Open(binPath)
 		if err != nil {
 			return fmt.Errorf("failed to open %s for checksumming: %w", binPath, err)
@@ -147,7 +142,7 @@ func generateChecksums(outputDir string, artifacts []BuiltArtifact) (err error) 
 		}
 
 		hashStr := hex.EncodeToString(h.Sum(nil))
-		line := fmt.Sprintf("%s  %s\n", hashStr, art.BinaryName)
+		line := fmt.Sprintf("%s  %s\n", hashStr, binName)
 		if _, err := checksumFile.WriteString(line); err != nil {
 			return err
 		}

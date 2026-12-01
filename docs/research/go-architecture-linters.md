@@ -1,7 +1,7 @@
 # Go Architecture Boundary Linters: Research & Comparison
 
 * **Date:** 2026-11-28
-* **Context:** Evidence gathered while selecting a single import-boundary authority for `go-pipeline-template` to replace duplicated rules across `internal/tools/ci/checkimports/checkimports.go` (14 Go rules) and `docs/arch.yaml` (`layers:`, 5 coarse rules).
+* **Context:** Evidence gathered while selecting a single import-boundary authority for `agent-native-go` to replace duplicated rules across `internal/tools/ci/checkimports/checkimports.go` (14 Go rules) and `docs/arch.yaml` (`layers:`, 5 coarse rules).
 
 ---
 
@@ -22,7 +22,7 @@ Should a layout-agnostic Go repository enforcing Clean Architecture boundaries r
 
 ---
 
-## 3. Specific Implications for `go-pipeline-template`
+## 3. Specific Implications for `agent-native-go`
 
 1. **Current state in this repo**:
    - `mise.toml` runs `go vet ./...`, not `golangci-lint`, so adopting either `go-arch-lint` or `golangci-lint` (`depguard`) adds one pinned linter binary to `mise.toml` and CI.
@@ -35,13 +35,13 @@ Should a layout-agnostic Go repository enforcing Clean Architecture boundaries r
    - **OSS linter owns Go package-import boundaries** (layering, leaf isolation, mock rules, optional third-party vendor limits).
    - **`docs/arch.yaml` + `arch check` owns C4 L1/L2 and non-Go topology** (entrypoint coverage, external system mapping, doc `#anchor` integrity, reachability, system-test directives, and D2/SVG diagram freshness).
    - **Drift watchpoint**: Because component globs appear in both `docs/arch.yaml` (C4 containers/systems) and the linter config (`.go-arch-lint.yml` or `.golangci.yml`), package renames must keep both configs aligned.
-3. **Choice between `go-arch-lint` and `depguard` (to finalize in design/drafting)**:
+3. **Choice between `go-arch-lint` and `depguard` (Resolved: `golangci-lint` `depguard`)**:
    - **`go-arch-lint`** matches Clean Architecture / Hexagonal component-graph rules natively and stays concise as layers grow, with the trade-off of managing `_test.go` exclusions and pinning a dedicated binary.
    - **`golangci-lint` (`depguard`)** bundles general Go linting + IDE squiggles + native `!$test` filtering in one standard tool, with the trade-off of more verbose flat allow/deny blocks for a 14-rule layer/mock matrix.
 
 ---
 
-## 4. Decision Applied to `go-pipeline-template`
+## 4. Decision Applied to `agent-native-go`
 
-- **Adopted**: Pin an OSS Go architecture linter (`go-arch-lint` or `golangci-lint` `depguard`) in `mise.toml` as the single boundary-rule authority.
-- **Retired**: Drop `layers:` from `docs/arch.yaml` and remove custom `internal/tools/ci/checkimports/` once all 14 existing boundary invariants (including test-file and mock-isolation rules) are verified under the chosen OSS linter.
+- **Adopted**: Pin `golangci-lint` (`depguard`) in `mise.toml` and `.golangci.yml` as the single boundary-rule authority.
+- **Retired**: Dropped `layers:` from `docs/arch.yaml` and removed custom `internal/tools/ci/checkimports/` once all boundary invariants (including test-file and mock-isolation rules) were verified under `depguard`.

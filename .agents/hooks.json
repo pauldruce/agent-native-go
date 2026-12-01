@@ -1,0 +1,11 @@
+{
+  "repo-verify-stop": {
+    "Stop": [
+      {
+        "type": "command",
+        "command": "mise -C .. exec -- go run ./internal/tools/ci stop-hook",
+        "timeout": 60
+      }
+    ]
+  }
+}

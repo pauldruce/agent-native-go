@@ -6,7 +6,6 @@ import (
 	"os"
 )
 
-
 type TerminalDisplay struct {
 	writer io.Writer
 }
@@ -17,11 +16,6 @@ func New() *TerminalDisplay {
 
 func NewWithWriter(w io.Writer) *TerminalDisplay {
 	return &TerminalDisplay{writer: w}
-}
-
-func (d *TerminalDisplay) ShowResult(operation string, result int) {
-	formatted := formatSuccess(fmt.Sprintf("[Result] %s = %d", operation, result))
-	_, _ = fmt.Fprintln(d.writer, formatted)
 }
 
 func (d *TerminalDisplay) ShowError(err error) {

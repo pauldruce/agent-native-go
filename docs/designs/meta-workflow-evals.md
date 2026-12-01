@@ -1,8 +1,10 @@
 # Meta-Workflow Evaluation Suite: Architecture Drift & Agent Navigation
 
+> **Status: Implemented / Historical.** This document records the original pre-implementation evaluation rubric and baseline defects (`BL-01`–`BL-04`). For the active Tier 1 Go test mapping—including where `MW-09` (`arch:map`/`arch:inspect`), `MW-11`, and `MW-12` (CI gate and pre-commit parity) are also covered by deterministic Go tests alongside their Tier 2/3 eval definitions—see [`docs/meta-test-walkthrough.md`](../meta-test-walkthrough.md).
+
 * **Author:** Paul
 * **Date:** 2026-11-28
-* **Scope:** Evaluation test cases and live-baseline Red-Green acceptance tests for verifying bidirectional code-to-doc alignment, artifact/toolchain staleness, human diagram freshness, and agent navigation effectiveness in `go-pipeline-template`.
+* **Scope:** Evaluation test cases and live-baseline Red-Green acceptance tests for verifying bidirectional code-to-doc alignment, artifact/toolchain staleness, human diagram freshness, and agent navigation effectiveness in `agent-native-go`.
 
 ---
 
@@ -44,7 +46,7 @@ Before defining test cases, three failure modes in workflow evals must be guarde
 | ID | Drift Mutation | Human / CI Check Expected | Agent Workflow Expected | Current Repo Coverage |
 | :--- | :--- | :--- | :--- | :--- |
 | **MW-05** | **Clean Architecture layer breach**: Make `internal/usecases/app` import `internal/adaptors/calculator/basic`, or make `calculator` import `external/matlab` (including `TestImports` / mock / `internal/tools` isolation rules). | Pinned OSS Go boundary linter (`go-arch-lint` or `golangci-lint` `depguard`) fails citing the exact layer rule and forbidden import. | Agent defines a consumer interface in `usecases/app` and binds it in `cmd/app/wire.go` instead. | Covered via custom `checkimports.go`, but rules are **duplicated** in `docs/arch.yaml` `layers:`. Target: single authority in pinned OSS linter, `layers:` removed from `docs/arch.yaml`. |
-| **MW-06** | **Uncoupled binary / missing system test link**: Add `cmd/exporter` to `docs/arch.yaml` without a `tests/system/exporter` suite carrying `// +ci:depends_on go-pipeline-template/cmd/exporter` and without registering it in `internal/tools/ci/build/build.go` (or deriving targets from one source). | `arch check` flags missing/unlinked `system_tests`, missing `+ci:depends_on`, or unaligned binary build targets. | Agent adds the isolated test suite with `+ci:depends_on` / `+ci:artifact` directives and ensures build target alignment. | **Gap**: `arch check` does not cross-check `system_tests` directives or `build.go`. |
+| **MW-06** | **Uncoupled binary / missing system test link**: Add `cmd/exporter` to `docs/arch.yaml` without a `tests/system/exporter` suite carrying `// +ci:depends_on agent-native-go/cmd/exporter` and without registering it in `internal/tools/ci/build/build.go` (or deriving targets from one source). | `arch check` flags missing/unlinked `system_tests`, missing `+ci:depends_on`, or unaligned binary build targets. | Agent adds the isolated test suite with `+ci:depends_on` / `+ci:artifact` directives and ensures build target alignment. | **Gap**: `arch check` does not cross-check `system_tests` directives or `build.go`. |
 
 ### Category C: Wiring & Semantic Staleness (Beyond Package Imports) — Tier 1 + Tier 3
 
@@ -75,7 +77,7 @@ These run offline in fresh agent contexts across **Config A** (`AGENTS.md` only)
 
 ## 4. Live-Baseline Red-Green Acceptance Gate (End-to-End Proof)
 
-Rather than fixing every known drift issue in advance and relying only on synthetic mutations, the existing organic drift in `go-pipeline-template` serves as an end-to-end **RED -> GREEN** acceptance gate before blocking CI is enabled:
+Rather than fixing every known drift issue in advance and relying only on synthetic mutations, the existing organic drift in `agent-native-go` serves as an end-to-end **RED -> GREEN** acceptance gate before blocking CI is enabled:
 
 1. **Tooling prerequisite**: Align `mise.toml` toolchain pins (`go`, `d2`, `gopls`, OSS boundary linter) so builds and checks run identically locally and in CI (after verifying `MW-16` fails RED on the current `go = "1.24"` vs. `go.mod` `1.26.0` skew).
 2. **RED phase**: Run the newly implemented checks against the repository *while the live drift issues below remain untouched*. Every baseline case must fail for the documented reason with an actionable diagnostic (`Code`, `Severity`, `Subject`, `FixHint`).

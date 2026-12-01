@@ -1,12 +1,10 @@
 # Agentic Workflow Overview
 
-This guide explains how repository documents and Go tooling control agentic workflows.
-
-Agents lose reliability when they guess structure or read stale prose. This repository prevents drift through a strict separation between **declared intent** and **derived verification**.
+This guide explains how repository documents and Go tooling control agentic workflows by separating **declared intent** from **derived verification**.
 
 ## Core Principle: Single Authority per Fact
 
-Each architectural fact lives in one authoritative source. Other files reference that source or generate views from it.
+Each architectural fact lives in one authoritative source; other files reference it or generate views from it.
 
 | Concern | Single Authority | Verification or Consumer |
 | :--- | :--- | :--- |
@@ -17,11 +15,7 @@ Each architectural fact lives in one authoritative source. Other files reference
 | Rendered architecture diagrams | `docs/diagrams/*.d2` and `.svg` | `mise run arch:render`, SHA/version markers checked by `arch:check` |
 | Build, test, and Wire DI impact graphs | Go source AST + `+ci:*` build tags | `mise run ci:plan`, `mise run wire:check`, `mise run test` |
 
-Because `arch.yaml` declares no package lists and no layer graphs, routine code refactoring never forces manual YAML updates.
-
 ## System Flow
-
-The diagram below shows how static declarations combine with Go AST analysis during development and CI.
 
 ```mermaid
 flowchart LR
@@ -41,36 +35,10 @@ flowchart LR
 
 ## How Agentic Workflows Behave
 
-### 1. Fast Orientation Without Exhaustive Reads (`MW-09`, `MW-10`)
-
-1. Read [AGENTS.md](../AGENTS.md) at session start.
-2. Run `mise run arch:map` to obtain container counts, entrypoints, and system test targets.
-3. Run `mise run arch:inspect -- <id>` to list owned packages, `files`, `imports`, and documentation excerpts.
-4. Query symbol definitions and callers with `mise exec -- gopls ...` instead of grepping mocks or SVGs.
-
-Agents skip `mockery_mocks_test.go` and generated SVG files via `.rgignore`, while `arch:map` and `arch:inspect` surface real entrypoints and production packages.
-
-### 2. Controlled Edits Inside Boundaries (`MW-05`, `MW-13`, `MW-15`)
-
-- **Internal refactoring (`MW-13`)**: Editing or moving packages inside an owned container creates zero `arch:check` errors.
-- **Layer enforcement (`MW-05`)**: `.golangci.yml` `depguard` blocks forbidden imports across `entities`, `usecases`, `adaptors`, and isolated leaf helpers (`pkg/`, tools, test helpers), while Go's `_test.go` visibility isolates generated mocks.
-- **Wiring sync (`MW-15`)**: Editing `wire.go` without running `mise run wire` fails `mise run wire:check` in pre-commit and CI gates.
-
-### 3. Drift Prevention Across Entrypoints, IO, and Docs (`MW-01`–`MW-04`, `MW-06`–`MW-08`)
-
-`mise run arch:check` reads all Go files in the module and rejects drift before commit:
-
-- New `cmd/*` `package main` files or non-runtime tools require an explicit entrypoint mapping in `docs/arch.yaml`.
-- Unapproved external I/O imports (`os/exec`, `net/http`, `net`) outside `external_io_allowlist` or unmapped containers fail validation.
-- Renamed `#section` headings in [architecture.md](architecture.md) fail `DOC_ANCHOR` checks.
-- Hand-edited `.svg` files or stale `.d2` diagrams fail content hash and `d2` version checks.
-- Misnamed Markdown files fail `DOC_POLICY` (`kebab-case.md` under `docs/`, allowlisted root names only).
-
-### 4. Incremental CI Execution (`MW-11`, `MW-12`, `MW-14`, `MW-16`)
-
-- **Doc-only edits (`MW-14`)**: `mise run ci:plan` emits `HasChanges: false` and skips Go compilation and runtime tests while still enforcing `arch:check`.
-- **Target-specific diffs**: `affected` walks the Go import graph plus `+ci:depends_on` and `+ci:artifact` directives so unrelated `cmd/*` binaries and system suites do not run.
-- **Pre-commit and CI parity (`MW-11`, `MW-12`)**: The Git pre-commit hook checks partial staging, root doc rules, `arch:check`, `lint`, and `wire:check` locally in under two seconds before CI runs.
+- **Fast orientation (`MW-09` Tier 1 `arch:map`/`arch:inspect`, `MW-10` Tier 2)**: Agents follow [AGENTS.md](../AGENTS.md) (`arch:map`, `arch:inspect`, and `gopls`), while `.rgignore` hides `mockery_mocks_test.go` and generated `.svg` files.
+- **Boundary and wiring enforcement (`MW-05`, `MW-13`, `MW-15`)**: Internal refactors emit zero `arch:check` noise (`MW-13`), `depguard` enforces layer boundaries (`MW-05`), and `wire:check` detects stale `wire_gen.go` (`MW-15`).
+- **Drift prevention (`MW-01`–`MW-04`, `MW-06`–`MW-08`)**: `arch:check` validates entrypoints, watched stdlib I/O (`os/exec`, `net/http`, `net`, `database/sql`), `#section` anchors, `.d2`/`.svg` hashes, and `kebab-case.md` / root doc allowlists.
+- **Incremental CI & gate parity (`MW-11`/`MW-12` Tier 1 gate tests & Tier 2 evals, `MW-14`, `MW-16`)**: `ci:plan` skips Go builds on doc-only edits (`MW-14`), `affected` narrows system tests via `+ci:*` directives, and pre-commit mirrors CI gates locally (see [meta-test-walkthrough.md](meta-test-walkthrough.md)).
 
 ## Five-Minute Live Demo Script
 

@@ -28,16 +28,6 @@ func NewClientWithVersion(version string) *Client {
 	return &Client{version: version}
 }
 
-// NewClientWithPath creates a MATLAB client pointing directly to an executable path.
-func NewClientWithPath(binPath string) *Client {
-	return &Client{binPath: binPath}
-}
-
-// Version returns the target version configured for this client.
-func (c *Client) Version() string {
-	return c.version
-}
-
 // ResolveBinary locates the MATLAB binary via dependencies catalog or PATH.
 func (c *Client) ResolveBinary() (string, error) {
 	if c.binPath != "" {

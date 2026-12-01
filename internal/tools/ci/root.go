@@ -11,14 +11,13 @@ import (
 	"github.com/pauldruce/agent-native-go/internal/tools/ci/plan"
 	"github.com/pauldruce/agent-native-go/internal/tools/ci/postbuild"
 	"github.com/pauldruce/agent-native-go/internal/tools/ci/precommit"
+	"github.com/pauldruce/agent-native-go/internal/tools/ci/stophook"
 
 	"github.com/spf13/cobra"
 )
 
 // NewRootCmd constructs the primary root CLI command and registers all subcommands.
 func NewRootCmd() *cobra.Command {
-	var baseRef string
-
 	cmd := &cobra.Command{
 		Use:   "ci",
 		Short: "CI/CD orchestration toolchain for testing, linting, and building",
@@ -30,7 +29,7 @@ Custom logic requiring AST analysis or CI coordination is handled here.`,
 		SilenceUsage: true,
 	}
 
-	cmd.PersistentFlags().StringVar(&baseRef, "base-ref", "", "Target git base ref (defaults to CI environment variable or 'main')")
+	cmd.PersistentFlags().String("base-ref", "", "Target git base ref (defaults to CI environment variable or 'main')")
 
 	cmd.AddCommand(
 		arch.NewCmd(),
@@ -45,6 +44,7 @@ Custom logic requiring AST analysis or CI coordination is handled here.`,
 		depsinject.NewWireCheckCmd(),
 		codegen.NewCleanCmd(),
 		precommit.NewCmd(),
+		stophook.NewCmd(),
 	)
 
 	return cmd

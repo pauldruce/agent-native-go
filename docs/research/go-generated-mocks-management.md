@@ -56,7 +56,7 @@ Large Go repositories (such as Kubernetes, Temporal, and Grafana plugins) commit
 
 ---
 
-## 4. Decision Applied to `go-pipeline-template`
+## 4. Decision Applied to `agent-native-go`
 
 1. **Adopt co-located single-file `mockery_mocks_test.go` (`package <pkg>_test`)**: Configure [.mockery.yml](../../.mockery.yml) with `filename: 'mockery_mocks_test.go'`, `pkgname: '{{.SrcPackageName}}_test'`, and `dir: '{{.InterfaceDir}}'`. Go's `_test.go` compiler rule prevents any production or cross-package import of generated mocks, eliminating `internal/mocks/` and all four `mocks-*` rules from [.golangci.yml](../../.golangci.yml).
 2. **Protect PR diffs and searches**: Mark `**/mockery_mocks_test.go linguist-generated=true` in [.gitattributes](../../.gitattributes) and add `mockery_mocks_test.go` to [.rgignore](../../.rgignore).

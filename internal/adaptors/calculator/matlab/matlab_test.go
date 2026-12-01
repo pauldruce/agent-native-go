@@ -32,7 +32,7 @@ func TestEngine_Eval_ErrorFromMock(t *testing.T) {
 }
 
 func TestEngine_Eval_NilClient(t *testing.T) {
-	eng := matlab.NewDefault()
+	eng := matlab.New(nil)
 	_, err := eng.Eval("1+1")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "not initialized")

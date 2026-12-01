@@ -1,5 +1,7 @@
 # Agent-Native Go Architecture Maintenance, Verification & Navigation System
 
+> **Status: Implemented / Historical.** This design document captures the architecture and rollout plan as designed on 2026-11-28. The system has been implemented; see [`docs/architecture.md`](../architecture.md), [`docs/arch.yaml`](../arch.yaml), and [`docs/meta-test-walkthrough.md`](../meta-test-walkthrough.md) for current live behavior.
+
 *   **Author**: Paul
 *   **Status**: Approved
 *   **Date**: 2026-11-28
@@ -8,11 +10,11 @@
 
 ## Overview
 
-This design defines how `go-pipeline-template` (and Go repositories built from it) maintains C4 Level 1 (System Context) and Level 2 (Containers) architecture documentation, verifies bidirectional alignment between code and docs, and equips coding agents to navigate live Level 3 and Level 4 implementation details.
+This design defines how `agent-native-go` (and Go repositories built from it) maintains C4 Level 1 (System Context) and Level 2 (Containers) architecture documentation, verifies bidirectional alignment between code and docs, and equips coding agents to navigate live Level 3 and Level 4 implementation details.
 
 ### Existing Repository & Evaluation Context
 
-*   **Binaries & CLI**: `go-pipeline-template` ships two Go binaries—`cmd/app` (a multi-mode calculator with in-memory history and staged self-updater wired via Google Wire) and `cmd/worker` (a minimal batch CLI)—plus a vendor-neutral CI CLI at `internal/tools/ci` wrapped by `mise` tasks (e.g., `mise run arch:check`). `mise.toml` also includes a `deps:graph` task that renders dependency graphs with `mermaid-cli` (`mmdc`).
+*   **Binaries & CLI**: `agent-native-go` ships two Go binaries—`cmd/app` (a multi-mode calculator with in-memory history and staged self-updater wired via Google Wire) and `cmd/worker` (a minimal batch CLI)—plus a vendor-neutral CI CLI at `internal/tools/ci` wrapped by `mise` tasks (e.g., `mise run arch:check`). `mise.toml` also includes a `deps:graph` task that renders dependency graphs with `mermaid-cli` (`mmdc`).
 *   **CI Pipeline**: The pipeline runs five stages: `plan` (diff analysis emitting `has_changes`), conditional OS `pre-build-*` (linting, `check:api` `apidiff` on `pkg/`, and affected unit tests), `build-binaries` (Linux cross-compilation for `linux/amd64`, `darwin/arm64`, `darwin/amd64`, and `windows/amd64`), conditional OS `post-build-*` (fidelity system tests linked to binaries via `+ci:depends_on` and `+ci:artifact` source comments), and `ci-gate`.
 *   **Division of architectural truth**:
     *   **Curated intent at L1/L2**: Human maintainers and a compact declarative manifest (`docs/arch.yaml`) define slow-changing boundaries, actors, external systems, documentation anchors, and rationale.
@@ -25,7 +27,7 @@ This design defines how `go-pipeline-template` (and Go repositories built from i
 
 ## The Problem
 
-Architecture documentation in Go repositories drifts over time as structural changes land, and `go-pipeline-template` exhibits concrete examples of that drift today:
+Architecture documentation in Go repositories drifts over time as structural changes land, and `agent-native-go` exhibits concrete examples of that drift today:
 
 1.  **Declared architecture diverges from live runtime wiring**: `docs/arch.yaml` lists package `internal/adaptors/external/claudecode` and passes every current check, yet `cmd/app/wire.go` never wires `claudecode.Client` (`vibe.New()` calls `NewClaudeDefault()` directly). Broad manual `packages[]` globs also misattribute unwired packages to `app`.
 2.  **Unindexed and contradictory prose accumulates**: Root `CI_CONSIDERATIONS.md` sits outside `docs/`, breaks lowercase `kebab-case.md` naming, and claims `internal/tools/ci/root.go` inspects `TEAMCITY_VERSION`/`GITHUB_ACTIONS`, emits `##teamcity`/`$GITHUB_OUTPUT`, and uses `dorny/paths-filter`—contradicting the vendor-neutral CLI and `plan`-based workflows. `docs/architecture.md` also claims `mise run arch:check` runs in CI and enforces `internal/tools`/`mocks`/`testutil` bans that are not wired yet.
@@ -151,8 +153,8 @@ Responsibilities are split across six non-overlapping authorities so no boundary
 
 ```yaml
 system:
-  id: go-pipeline-template
-  name: go-pipeline-template
+  id: agent-native-go
+  name: agent-native-go
   description: Multi-binary Go CLI template with vendor-neutral CI orchestration
   doc: docs/architecture.md#c4-level-1-system-context
 
@@ -423,12 +425,12 @@ All changes follow a three-phase execution order so the live-baseline Red-Green 
 
 ##### 4. `.golangci.yml` (Create)
 *   **Type / Scope**: Open-source Go import-boundary and static-check config (`golangci-lint` v2).
-*   **Proposed Changes**: Configure `version: "2"`, `linters.default: none`, `linters.enable: [depguard, govet]`, and define `depguard` rules matching `checkimports.go`'s 14 rules using `list-mode: strict`, catch-alls, and unregistered-subtree guards (using `**/dir/**` globs and `*_test.go`/`**/*_test.go` patterns rather than positive `"$test"`, and pairing `allow:` with intra-module `deny:` entries because `depguard`'s `$gostd` treats dotless module paths like `go-pipeline-template/...` as stdlib):
-    *   *Public & repo-wide isolation*: `pkg-isolation` (`**/pkg/**`) denies `go-pipeline-template/internal`; `internal-catchall-tools` (`**/internal/**`, `!**/internal/tools/**`) and `cmd-catchall-tools` (`**/cmd/**`) deny `go-pipeline-template/internal/tools` across production and test files; `internal-catchall-prod` (`**/internal/**`, `!$test`, `!**/internal/tools/**`, `!**/internal/mocks/**`, `!**/internal/testutil/**`) denies `go-pipeline-template/internal/mocks` and `go-pipeline-template/internal/testutil`.
+*   **Proposed Changes**: Configure `version: "2"`, `linters.default: none`, `linters.enable: [depguard, govet]`, and define `depguard` rules matching `checkimports.go`'s 14 rules using `list-mode: strict`, catch-alls, and unregistered-subtree guards (using `**/dir/**` globs and `*_test.go`/`**/*_test.go` patterns rather than positive `"$test"`, and pairing `allow:` with intra-module `deny:` entries because `depguard`'s `$gostd` treats dotless module paths like `agent-native-go/...` as stdlib):
+    *   *Public & repo-wide isolation*: `pkg-isolation` (`**/pkg/**`) denies `agent-native-go/internal`; `internal-catchall-tools` (`**/internal/**`, `!**/internal/tools/**`) and `cmd-catchall-tools` (`**/cmd/**`) deny `agent-native-go/internal/tools` across production and test files; `internal-catchall-prod` (`**/internal/**`, `!$test`, `!**/internal/tools/**`, `!**/internal/mocks/**`, `!**/internal/testutil/**`) denies `agent-native-go/internal/mocks` and `agent-native-go/internal/testutil`.
     *   *Unregistered-subtree guards*: `internal-unregistered` (`**/internal/**` excluding declared `internal/{entities,usecases,adaptors,dependencies,mocks,testutil,tools}/**`) and `adaptors-unregistered` (`**/internal/adaptors/**` excluding `calculator`, `updater`, `external`) set `list-mode: strict` with `deny: [{pkg: "$all", desc: "..."}]` so new or renamed subtrees fail until registered.
-    *   *Entrypoint & core layers*: `cmd-prod` (`!$test`) allows only `$gostd`, `github.com/google/wire`, and `go-pipeline-template/internal/{entities,usecases,adaptors,dependencies}` while denying `internal/{mocks,testutil}`; `entities-prod` allows `$gostd` and `go-pipeline-template/internal/entities` (`entities-prod` and `entities-test` deny `usecases`, `adaptors`, `dependencies`, `cmd`); `usecases-prod` allows `$gostd` and `go-pipeline-template/internal/{entities,usecases}` (`usecases-test` adds `go-pipeline-template/internal/mocks/usecases`, `go-pipeline-template/internal/testutil`, `github.com/stretchr/testify`; both deny `adaptors`, `dependencies`, `cmd`).
-    *   *Adaptors & leaves*: `adaptor-calculator-prod` allows `$gostd`, `go-pipeline-template/internal/entities`, `go-pipeline-template/internal/adaptors/calculator`, and temporarily `go-pipeline-template/internal/dependencies` (imported only by `vibe/claude.go` until Phase 2 Step 3 removes it and adds it to `deny:`); `adaptor-updater-prod` allows `$gostd`, `golang.org/x/sys/windows` (used by `filesystem/rename_windows.go`), `go-pipeline-template/internal/entities`, and `go-pipeline-template/internal/adaptors/updater`; `adaptor-external-prod` allows `$gostd`, `go-pipeline-template/internal/{entities,dependencies}`, and `go-pipeline-template/internal/adaptors/external`; each `adaptor-*` rule denies its sibling adaptors, `usecases`, and `cmd`; `leaf-basic` (`**/internal/adaptors/calculator/basic/**`) denies `scientific`, `matlab`, `vibe` and `leaf-verifier` (`**/internal/adaptors/updater/verifier/**`) denies `filesystem`; `$test` rules match `*_test.go` + `**/*_test.go` and add each adaptor's mock subtree, `go-pipeline-template/internal/testutil`, and `github.com/stretchr/testify`.
-    *   *Mocks isolation*: `mocks-usecases`, `mocks-calculator`, `mocks-updater`, and `mocks-external` each allow only `$gostd`, `github.com/stretchr/testify`, `go-pipeline-template/internal/entities`, their own mirrored production subtree, and their own mock subtree while denying sibling adaptors, sibling mocks, and `cmd`.
+    *   *Entrypoint & core layers*: `cmd-prod` (`!$test`) allows only `$gostd`, `github.com/google/wire`, and `agent-native-go/internal/{entities,usecases,adaptors,dependencies}` while denying `internal/{mocks,testutil}`; `entities-prod` allows `$gostd` and `agent-native-go/internal/entities` (`entities-prod` and `entities-test` deny `usecases`, `adaptors`, `dependencies`, `cmd`); `usecases-prod` allows `$gostd` and `agent-native-go/internal/{entities,usecases}` (`usecases-test` adds `agent-native-go/internal/mocks/usecases`, `agent-native-go/internal/testutil`, `github.com/stretchr/testify`; both deny `adaptors`, `dependencies`, `cmd`).
+    *   *Adaptors & leaves*: `adaptor-calculator-prod` allows `$gostd`, `agent-native-go/internal/entities`, `agent-native-go/internal/adaptors/calculator`, and temporarily `agent-native-go/internal/dependencies` (imported only by `vibe/claude.go` until Phase 2 Step 3 removes it and adds it to `deny:`); `adaptor-updater-prod` allows `$gostd`, `golang.org/x/sys/windows` (used by `filesystem/rename_windows.go`), `agent-native-go/internal/entities`, and `agent-native-go/internal/adaptors/updater`; `adaptor-external-prod` allows `$gostd`, `agent-native-go/internal/{entities,dependencies}`, and `agent-native-go/internal/adaptors/external`; each `adaptor-*` rule denies its sibling adaptors, `usecases`, and `cmd`; `leaf-basic` (`**/internal/adaptors/calculator/basic/**`) denies `scientific`, `matlab`, `vibe` and `leaf-verifier` (`**/internal/adaptors/updater/verifier/**`) denies `filesystem`; `$test` rules match `*_test.go` + `**/*_test.go` and add each adaptor's mock subtree, `agent-native-go/internal/testutil`, and `github.com/stretchr/testify`.
+    *   *Mocks isolation*: `mocks-usecases`, `mocks-calculator`, `mocks-updater`, and `mocks-external` each allow only `$gostd`, `github.com/stretchr/testify`, `agent-native-go/internal/entities`, their own mirrored production subtree, and their own mock subtree while denying sibling adaptors, sibling mocks, and `cmd`.
 
 ##### 5. `internal/tools/ci/arch/arch.go` (Modify)
 *   **Type / Scope**: Architecture CLI (`map`, `inspect`, `render`, `check`), target ~400–550 lines.
@@ -456,7 +458,7 @@ All changes follow a three-phase execution order so the live-baseline Red-Green 
 ##### 8. `internal/tools/ci/plan/plan.go` & `internal/tools/ci/plan/plan_test.go` (Modify)
 *   **Type / Scope**: Incremental CI planner and tests.
 *   **Proposed Changes**:
-    *   Replace hardcoded `cmd/app` / `cmd/worker` checks, `"go-pipeline-template/tests/system"` in `computeIncrementalPlan`, and local `findModuleRoot` with `shared.DiscoverRuntimeMains`, `shared.ReadGoMod`, and `shared.FindModuleRoot`.
+    *   Replace hardcoded `cmd/app` / `cmd/worker` checks, `"agent-native-go/tests/system"` in `computeIncrementalPlan`, and local `findModuleRoot` with `shared.DiscoverRuntimeMains`, `shared.ReadGoMod`, and `shared.FindModuleRoot`.
     *   Call `affected.CollectAllChangedFilesUnfiltered(baseRef)` in `ComputePlan`, split results into `goOrArtifactFiles` (`.go`, `go.mod`, `go.sum`, `dist/`) and `configFiles` (`.golangci.yml`, `mise.toml`), and return `HasChanges: false` only when both slices are empty (`MW-14`).
     *   Pass `hasConfigChanges`, `modInfo.ModulePath`, and `runtimeMains` into `computeIncrementalPlan`: track `hasToolingOrConfig` separately from `hasUnitTests` when `hasConfigChanges` is true or an affected package lies under `<modPath>/internal/tools`, setting `PreBuildLinux: hasUnitTests || hasToolingOrConfig` without triggering `PreBuildDarwin`, `PreBuildWindows`, or `CompileBinaries`.
     *   Update `TestFilterCodeFiles` and add tests in `plan_test.go` covering `MW-14`, `.golangci.yml` and `mise.toml` edits (including on a root `"."` `package main` fixture), `internal/tools/ci/arch` edits, `wire.go` edits, and dynamic binary detection.
@@ -503,11 +505,11 @@ All changes follow a three-phase execution order so the live-baseline Red-Green 
 
 ###### 14. `internal/adaptors/calculator/calculator.go`, `internal/adaptors/calculator/vibe/{claude.go,vibe.go,vibe_test.go}`, & `.golangci.yml` (Modify)
 *   **Type / Scope**: Vibe calculator adaptor decoupling and `BL-01` GREEN remediation.
-*   **Proposed Changes**: Delete `NewClaudeDefault`, `NewClaudeWithPath`, `binPath`, and duplicate `os/exec`/`dependencies` execution code from `vibe/claude.go` so `ClaudeEngine` delegates only to injected `ClaudeClient` (returning `fmt.Errorf("claude client not initialized")` when `e.client == nil`); update `vibe.New(claudeClient ClaudeClient) *RouterEngine` for Wire while adding `vibe.NewDefault() *RouterEngine` (passing `nil` to `NewClaude`, mirroring `matlab.NewDefault()`) and updating `calculator.go:44` (`calculator.New()`) to `vibe.NewDefault()`; remove the temporary `go-pipeline-template/internal/dependencies` entry from `adaptor-calculator-prod` in `.golangci.yml`; and remove the obsolete missing-binary test on `ClaudeEngine` in `vibe_test.go`.
+*   **Proposed Changes**: Delete `NewClaudeDefault`, `NewClaudeWithPath`, `binPath`, and duplicate `os/exec`/`dependencies` execution code from `vibe/claude.go` so `ClaudeEngine` delegates only to injected `ClaudeClient` (returning `fmt.Errorf("claude client not initialized")` when `e.client == nil`); update `vibe.New(claudeClient ClaudeClient) *RouterEngine` for Wire while adding `vibe.NewDefault() *RouterEngine` (passing `nil` to `NewClaude`, mirroring `matlab.NewDefault()`) and updating `calculator.go:44` (`calculator.New()`) to `vibe.NewDefault()`; remove the temporary `agent-native-go/internal/dependencies` entry from `adaptor-calculator-prod` in `.golangci.yml`; and remove the obsolete missing-binary test on `ClaudeEngine` in `vibe_test.go`.
 
 ###### 15. `cmd/app/wire.go` & `cmd/app/wire_gen.go` (Modify)
 *   **Type / Scope**: Compile-time DI wiring for `cmd/app`.
-*   **Proposed Changes**: Import `go-pipeline-template/internal/adaptors/external/claudecode` in `cmd/app/wire.go`, add `claudecode.NewClient` and `wire.Bind(new(vibe.ClaudeClient), new(*claudecode.Client))` to `CalculatorSet`, and regenerate `cmd/app/wire_gen.go` via `mise run wire`.
+*   **Proposed Changes**: Import `agent-native-go/internal/adaptors/external/claudecode` in `cmd/app/wire.go`, add `claudecode.NewClient` and `wire.Bind(new(vibe.ClaudeClient), new(*claudecode.Client))` to `CalculatorSet`, and regenerate `cmd/app/wire_gen.go` via `mise run wire`.
 
 ###### 16. `CI_CONSIDERATIONS.md` (Delete) & `docs/ci-setup.md` (Create)
 *   **Type / Scope**: Multi-platform CI setup documentation (`BL-02` GREEN).

@@ -243,7 +243,7 @@ func (_m *MockScientificEngine) EXPECT() *MockScientificEngine_Expecter {
 }
 
 // Power provides a mock function for the type MockScientificEngine
-func (_mock *MockScientificEngine) Power(a int, b int) int {
+func (_mock *MockScientificEngine) Power(a int, b int) (int, error) {
 	ret := _mock.Called(a, b)
 
 	if len(ret) == 0 {
@@ -251,12 +251,21 @@ func (_mock *MockScientificEngine) Power(a int, b int) int {
 	}
 
 	var r0 int
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(int, int) (int, error)); ok {
+		return returnFunc(a, b)
+	}
 	if returnFunc, ok := ret.Get(0).(func(int, int) int); ok {
 		r0 = returnFunc(a, b)
 	} else {
 		r0 = ret.Get(0).(int)
 	}
-	return r0
+	if returnFunc, ok := ret.Get(1).(func(int, int) error); ok {
+		r1 = returnFunc(a, b)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
 }
 
 // MockScientificEngine_Power_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Power'
@@ -289,12 +298,12 @@ func (_c *MockScientificEngine_Power_Call) Run(run func(a int, b int)) *MockScie
 	return _c
 }
 
-func (_c *MockScientificEngine_Power_Call) Return(n int) *MockScientificEngine_Power_Call {
-	_c.Call.Return(n)
+func (_c *MockScientificEngine_Power_Call) Return(n int, err error) *MockScientificEngine_Power_Call {
+	_c.Call.Return(n, err)
 	return _c
 }
 
-func (_c *MockScientificEngine_Power_Call) RunAndReturn(run func(a int, b int) int) *MockScientificEngine_Power_Call {
+func (_c *MockScientificEngine_Power_Call) RunAndReturn(run func(a int, b int) (int, error)) *MockScientificEngine_Power_Call {
 	_c.Call.Return(run)
 	return _c
 }

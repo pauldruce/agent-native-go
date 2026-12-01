@@ -1,89 +1,85 @@
 package requirements_test
 
 import (
+	"os"
 	"os/exec"
-	"runtime"
 	"strings"
 	"testing"
 
 	"github.com/pauldruce/agent-native-go/internal/testutil/requirements"
 )
 
-func TestRequireOnPath(t *testing.T) {
-	t.Run("FoundExecutable", func(t *testing.T) {
-		path := requirements.RequireOnPath(t, "go")
-		if path == "" {
-			t.Fatalf("expected resolved path for 'go'")
-		}
-	})
-
-	t.Run("HasOnPathPredicate", func(t *testing.T) {
-		if !requirements.HasOnPath("go") {
-			t.Fatalf("expected HasOnPath('go') to be true")
-		}
-		if requirements.HasOnPath("nonexistent_binary_xyz_123") {
-			t.Fatalf("expected HasOnPath to be false for nonexistent binary")
-		}
-	})
-
-	t.Run("RequireAllOnPath", func(t *testing.T) {
-		paths := requirements.RequireAllOnPath(t, "go")
-		if len(paths) != 1 {
-			t.Fatalf("expected 1 path, got %d", len(paths))
-		}
-	})
+func clearCIEnv(t *testing.T) {
+	t.Helper()
+	t.Setenv("CI", "")
+	t.Setenv("TEAMCITY_VERSION", "")
+	t.Setenv("GITHUB_ACTIONS", "")
+	t.Setenv("GITLAB_CI", "")
 }
 
-func TestRuntimeCompatibility(t *testing.T) {
-	t.Run("CurrentOSPasses", func(t *testing.T) {
-		requirements.RequireOS(t, runtime.GOOS)
-	})
-
-	t.Run("CurrentArchPasses", func(t *testing.T) {
-		requirements.RequireArch(t, runtime.GOARCH)
-	})
-
-	t.Run("ValidGoVersionPasses", func(t *testing.T) {
-		requirements.RequireGoVersion(t, "1.20")
-	})
-
-	t.Run("CompatiblePredicate", func(t *testing.T) {
-		requirements.RequireCompatible(t, "always-true", func() (bool, string) {
-			return true, ""
-		})
-	})
-
-	t.Run("RequireCondition", func(t *testing.T) {
-		requirements.Require(t, true, "should succeed")
-	})
-}
-
-func TestEnvironmentHelpers(t *testing.T) {
-	t.Run("IsCIUnsetLocally", func(t *testing.T) {
-		t.Setenv("CI", "")
-		t.Setenv("TEAMCITY_VERSION", "")
-		t.Setenv("GITHUB_ACTIONS", "")
-		t.Setenv("GITLAB_CI", "")
-
+func TestIsCI(t *testing.T) {
+	t.Run("UnsetLocally", func(t *testing.T) {
+		clearCIEnv(t)
 		if requirements.IsCI() {
 			t.Fatalf("expected IsCI() to be false when all CI variables are cleared")
 		}
-		requirements.RequireLocal(t)
 	})
 
-	t.Run("RequireEnvDefined", func(t *testing.T) {
-		t.Setenv("TEST_REQ_ENV_VAR", "hello-world")
-		val := requirements.RequireEnv(t, "TEST_REQ_ENV_VAR")
-		if val != "hello-world" {
-			t.Fatalf("expected 'hello-world', got: %s", val)
-		}
-	})
+	for _, key := range []string{"CI", "TEAMCITY_VERSION", "GITHUB_ACTIONS", "GITLAB_CI"} {
+		t.Run("Set_"+key, func(t *testing.T) {
+			clearCIEnv(t)
+			t.Setenv(key, "true")
+			if !requirements.IsCI() {
+				t.Fatalf("expected IsCI() to be true when %s is set", key)
+			}
+		})
+	}
 }
 
-func TestToolShimming(t *testing.T) {
-	goPath := requirements.RequireOnPath(t, "go")
+func TestRequireTool_Found(t *testing.T) {
+	goPath, err := exec.LookPath("go")
+	if err != nil {
+		t.Fatalf("expected 'go' on PATH: %v", err)
+	}
+	t.Setenv("MYTOOL_1_0_BIN", goPath)
 
-	requirements.WithTool(t, "custom-go-alias", goPath)
+	got := requirements.RequireTool(t, "mytool", "1.0")
+	if got != goPath {
+		t.Fatalf("expected %q, got %q", goPath, got)
+	}
+}
+
+func TestRequireTool_SkipLocally(t *testing.T) {
+	clearCIEnv(t)
+	requirements.RequireTool(t, "nonexistent-tool-xyz", "9.9.9")
+	t.Fatal("expected RequireTool to skip when tool is missing locally")
+}
+
+func TestRequireTool_FailInCI(t *testing.T) {
+	if os.Getenv("GO_WANT_REQUIRE_TOOL_CI_FAIL") == "1" {
+		requirements.RequireTool(t, "nonexistent-tool-xyz", "9.9.9")
+		return
+	}
+
+	cmd := exec.Command(os.Args[0], "-test.run=^TestRequireTool_FailInCI$")
+	cmd.Env = append(os.Environ(), "GO_WANT_REQUIRE_TOOL_CI_FAIL=1", "CI=true")
+	out, err := cmd.CombinedOutput()
+	if err == nil {
+		t.Fatalf("expected RequireTool to fail in CI when tool is missing; output:\n%s", string(out))
+	}
+	if !strings.Contains(string(out), "required tool nonexistent-tool-xyz (9.9.9) not found in CI environment") {
+		t.Fatalf("unexpected failure output:\n%s", string(out))
+	}
+}
+
+func TestWithToolVersion(t *testing.T) {
+	goPath, err := exec.LookPath("go")
+	if err != nil {
+		t.Fatalf("expected 'go' on PATH: %v", err)
+	}
+	t.Setenv("SHIMTOOL_2_0_BIN", goPath)
+
+	requirements.WithToolVersion(t, "custom-go-alias", "shimtool", "2.0")
 
 	shimmedPath, err := exec.LookPath("custom-go-alias")
 	if err != nil {

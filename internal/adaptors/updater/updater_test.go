@@ -1,38 +1,62 @@
 package updater_test
 
 import (
-	"os"
-	"path/filepath"
+	"errors"
 	"testing"
 
 	"github.com/pauldruce/agent-native-go/internal/adaptors/updater"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
-func TestApplyUpdate(t *testing.T) {
-	tempDir := t.TempDir()
+func TestService_ApplyUpdate_Success(t *testing.T) {
+	fsMock := NewMockFileSystem(t)
+	verifierMock := NewMockVersionVerifier(t)
 
-	staging := filepath.Join(tempDir, "staging")
-	target := filepath.Join(tempDir, "app-installed")
+	verifierMock.EXPECT().VerifyVersion("v2.0.0").Return(nil).Once()
+	fsMock.EXPECT().StageVersion("/tmp/staging", "v2.0.0").Return(nil).Once()
+	fsMock.EXPECT().Replace("/tmp/staging", "/tmp/target").Return(nil).Once()
 
-	if err := os.MkdirAll(staging, 0755); err != nil {
-		t.Fatalf("failed to create staging dir: %v", err)
-	}
+	svc := updater.NewWithComponents(fsMock, verifierMock)
+	err := svc.ApplyUpdate("/tmp/staging", "/tmp/target", "v2.0.0")
+	require.NoError(t, err)
+}
 
-	if err := os.MkdirAll(target, 0755); err != nil {
-		t.Fatalf("failed to create target dir: %v", err)
-	}
-	_ = os.WriteFile(filepath.Join(target, "version.txt"), []byte("v1.0.0"), 0644)
+func TestService_ApplyUpdate_VerifyError(t *testing.T) {
+	fsMock := NewMockFileSystem(t)
+	verifierMock := NewMockVersionVerifier(t)
 
-	targetVersion := "v2.0.0"
-	if err := updater.ApplyUpdate(staging, target, targetVersion); err != nil {
-		t.Fatalf("ApplyUpdate failed: %v", err)
-	}
+	verifierMock.EXPECT().VerifyVersion("").Return(errors.New("empty version string")).Once()
 
-	data, err := os.ReadFile(filepath.Join(target, "version.txt"))
-	if err != nil {
-		t.Fatalf("failed to read updated version: %v", err)
-	}
-	if string(data) != targetVersion {
-		t.Fatalf("expected %s, got %s", targetVersion, string(data))
-	}
+	svc := updater.NewWithComponents(fsMock, verifierMock)
+	err := svc.ApplyUpdate("/tmp/staging", "/tmp/target", "")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "version verification failed")
+}
+
+func TestService_ApplyUpdate_StageError(t *testing.T) {
+	fsMock := NewMockFileSystem(t)
+	verifierMock := NewMockVersionVerifier(t)
+
+	verifierMock.EXPECT().VerifyVersion("v2.0.0").Return(nil).Once()
+	fsMock.EXPECT().StageVersion("/tmp/staging", "v2.0.0").Return(errors.New("disk full")).Once()
+
+	svc := updater.NewWithComponents(fsMock, verifierMock)
+	err := svc.ApplyUpdate("/tmp/staging", "/tmp/target", "v2.0.0")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "disk full")
+}
+
+func TestService_ApplyUpdate_ReplaceError(t *testing.T) {
+	fsMock := NewMockFileSystem(t)
+	verifierMock := NewMockVersionVerifier(t)
+
+	verifierMock.EXPECT().VerifyVersion("v2.0.0").Return(nil).Once()
+	fsMock.EXPECT().StageVersion("/tmp/staging", "v2.0.0").Return(nil).Once()
+	fsMock.EXPECT().Replace("/tmp/staging", "/tmp/target").Return(errors.New("permission denied")).Once()
+
+	svc := updater.NewWithComponents(fsMock, verifierMock)
+	err := svc.ApplyUpdate("/tmp/staging", "/tmp/target", "v2.0.0")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "permission denied")
 }

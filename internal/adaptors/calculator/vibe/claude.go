@@ -22,5 +22,5 @@ func (e *ClaudeEngine) Calculate(prompt string) (string, error) {
 	if e.client == nil {
 		return "", fmt.Errorf("claude client not initialized")
 	}
-	return e.client.Prompt(context.Background(), prompt)
+	return e.client.Prompt(context.Background(), formatCalcPrompt(prompt))
 }

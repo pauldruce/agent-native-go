@@ -13,8 +13,8 @@ For live Level 3/4 Go navigation, use pinned `gopls` (`gopls mcp` or `gopls` CLI
 - **External Systems / Local CLIs**:
   - **MATLAB CLI** (`matlab -nosplash -nodesktop -batch`): invoked as a subprocess by `internal/adaptors/external/matlab` for MATLAB expressions.
   - **Claude Code CLI** (`claude -p`): invoked as a subprocess by `internal/adaptors/external/claudecode` (`claudecode.Client`, bound to `vibe.ClaudeClient` in `cmd/app/wire.go`).
-  - **Agy CLI** (`agy -p`): invoked as a subprocess by `internal/adaptors/calculator/vibe` (default vibe backend unless `VIBE_BACKEND` overrides it).
-  - **Host OS Filesystem & Terminal**: used for staged atomic directory updates (`internal/adaptors/updater/filesystem`), OS-specific terminal formatting (`internal/adaptors/external/platform/display`), OS-specific path helpers (`internal/adaptors/external/filesystems/storage/history`), and host CLI binary discovery (`internal/dependencies`).
+  - **Agy CLI** (`agy -p`): invoked as a subprocess by `internal/adaptors/external/agy` (`agy.Client`, bound to `vibe.AgyClient` in `cmd/app/wire.go`; default vibe backend unless `VIBE_BACKEND` overrides it).
+  - **Host OS Filesystem & Terminal**: used for staged directory updates with rollback (`internal/adaptors/updater/filesystem`), OS-specific terminal formatting (`internal/adaptors/external/platform/display`), and host CLI binary discovery (`internal/dependencies`).
   - **Git & Go Toolchain** (`git`, `go`, optional `gotestsum`): invoked by `internal/tools/ci` for diff inspection, compilation, Wire checks, and test reporting.
 
 > There are no external databases, message brokers, or HTTP/gRPC servers in this repository. Calculation history (`MemoryStore`) is held in memory per invocation.
@@ -33,7 +33,7 @@ The repository defines three runnable `package main` binaries (no separate datas
 | :--- | :--- | :--- | :--- |
 | **`app` CLI** | `cmd/app` | Primary user-facing CLI (`calc`, `history`, `update`, `version`). Wired via Google Wire (`cmd/app/wire.go`). | Entrypoint import graph across `cmd/app`, `internal/usecases/app`, `internal/entities`, reachable adaptors, and `internal/dependencies` |
 | **`worker` CLI** | `cmd/worker` | Minimal standalone batch CLI (`--task`, `--count`, `--version`) demonstrating multi-binary cross-compilation and isolated system testing. | Entrypoint import graph across `cmd/worker` and `internal/entities` |
-| **`ci` Orchestrator** | `internal/tools/ci` | Vendor-neutral CI/dev CLI (`arch`, `plan`, `affected`, `test-affected`, `build`, `post-build-test`, `check-api`, `doctor`, `wire`, `wire-check`, `clean-generated`, `pre-commit`). | `internal/tools/ci/...` and `internal/dependencies` |
+| **`ci` Orchestrator** | `internal/tools/ci` | Vendor-neutral CI/dev CLI (`arch`, `plan`, `affected`, `test-affected`, `build`, `post-build-test`, `check-api`, `doctor`, `wire`, `wire-check`, `clean-generated`, `pre-commit`, `stop-hook`). | `internal/tools/ci/...` and `internal/dependencies` |
 
 ![C4 Level 2: Containers](diagrams/c4-containers.svg)
 

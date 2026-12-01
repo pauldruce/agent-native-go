@@ -41,7 +41,10 @@ and uses reverse transitive dependency analysis to list all affected packages.`,
 				return nil
 			}
 
-			baseRefFlag, _ := cmd.Flags().GetString("base-ref")
+			baseRefFlag, err := cmd.Flags().GetString("base-ref")
+			if err != nil {
+				return err
+			}
 			baseRef := shared.ResolveBaseRef(baseRefFlag)
 			fmt.Printf("--> Resolving affected packages relative to base: %s (including uncommitted changes)\n", baseRef)
 
@@ -93,11 +96,13 @@ unit tests only on those packages, exporting metrics and status messages to CI r
 				}
 				sort.Strings(affected)
 			} else {
-				baseRefFlag, _ := cmd.Flags().GetString("base-ref")
+				baseRefFlag, err := cmd.Flags().GetString("base-ref")
+				if err != nil {
+					return err
+				}
 				baseRef := shared.ResolveBaseRef(baseRefFlag)
 				fmt.Printf("--> Resolving affected packages relative to base: %s\n", baseRef)
 
-				var err error
 				affected, err = FindAffectedPackages(baseRef)
 				if err != nil {
 					return fmt.Errorf("failed to calculate affected packages: %w", err)
@@ -113,7 +118,9 @@ unit tests only on those packages, exporting metrics and status messages to CI r
 				filtered = append(filtered, p)
 			}
 
-			saveAffectedPackagesFile(filtered)
+			if err := saveAffectedPackagesFile(filtered); err != nil {
+				return fmt.Errorf("failed to write affected_packages.txt: %w", err)
+			}
 
 			if len(filtered) == 0 {
 				fmt.Println("--> No application packages affected. Test suite successfully skipped.")
@@ -183,9 +190,9 @@ func checkCleanWorkspace() error {
 	return nil
 }
 
-func saveAffectedPackagesFile(packages []string) {
+func saveAffectedPackagesFile(packages []string) error {
 	flat := strings.Join(packages, " ")
-	_ = os.WriteFile("affected_packages.txt", []byte(flat), 0644)
+	return os.WriteFile("affected_packages.txt", []byte(flat), 0644)
 }
 
 // CollectAllChangedFilesUnfiltered inspects git diffs and working tree status, returning
@@ -203,14 +210,8 @@ func CollectAllChangedFilesUnfiltered(baseRef string) ([]string, error) {
 				}
 			}
 		}
-		cmd := exec.Command("git", "diff", "--name-only", diffBase+"...HEAD")
-		cmd.Dir = root
-		if out, err := cmd.Output(); err == nil {
-			for line := range strings.SplitSeq(string(out), "\n") {
-				if t := strings.TrimSpace(line); t != "" {
-					filesMap[filepath.Join(root, filepath.FromSlash(t))] = true
-				}
-			}
+		if err := gitDiffFiles(root, []string{"diff", "--name-only", diffBase + "...HEAD"}, filesMap); err != nil {
+			return nil, err
 		}
 	}
 
@@ -221,68 +222,16 @@ func CollectAllChangedFilesUnfiltered(baseRef string) ([]string, error) {
 		diffArgSets = [][]string{{"diff", "--name-only"}, {"diff", "--name-only", "--cached"}}
 	}
 	for _, diffCmdArgs := range diffArgSets {
-		cmd := exec.Command("git", diffCmdArgs...)
-		cmd.Dir = root
-		if out, err := cmd.Output(); err == nil {
-			for line := range strings.SplitSeq(string(out), "\n") {
-				if t := strings.TrimSpace(line); t != "" {
-					filesMap[filepath.Join(root, filepath.FromSlash(t))] = true
-				}
-			}
+		if err := gitDiffFiles(root, diffCmdArgs, filesMap); err != nil {
+			return nil, err
 		}
 	}
 
-	statusCmd := exec.Command("git", "status", "--porcelain", "-uall")
-	statusCmd.Dir = root
-	if out, err := statusCmd.Output(); err == nil {
-		for rawLine := range strings.SplitSeq(string(out), "\n") {
-			line := strings.TrimRight(rawLine, "\r\n")
-			if len(line) < 4 {
-				continue
-			}
-			entry := strings.TrimSpace(line[3:])
-			var candidates []string
-			if strings.Contains(entry, " -> ") {
-				candidates = append(candidates, strings.Split(entry, " -> ")...)
-			} else {
-				candidates = append(candidates, entry)
-			}
-
-			for _, c := range candidates {
-				c = strings.Trim(strings.TrimSpace(c), "\"")
-				if c == "" {
-					continue
-				}
-				fullPath := filepath.Join(root, filepath.FromSlash(c))
-				info, statErr := os.Stat(fullPath)
-				if statErr == nil && info.IsDir() {
-					_ = filepath.Walk(fullPath, func(path string, fi os.FileInfo, walkErr error) error {
-						if walkErr == nil && !fi.IsDir() {
-							filesMap[path] = true
-						}
-						return nil
-					})
-				} else {
-					filesMap[fullPath] = true
-				}
-			}
-		}
+	if err := gitStatusFiles(root, filesMap); err != nil {
+		return nil, err
 	}
 
-	distDir := filepath.Join(root, "dist")
-	if entries, err := os.ReadDir(distDir); err == nil {
-		for _, entry := range entries {
-			if entry.IsDir() {
-				continue
-			}
-			target := filepath.Join(distDir, entry.Name())
-			if info, err := entry.Info(); err == nil {
-				if isDistModified(root, baseRef, info.ModTime()) {
-					filesMap[target] = true
-				}
-			}
-		}
-	}
+	modifiedDistFiles(root, baseRef, filesMap)
 
 	out := make([]string, 0, len(filesMap))
 	for f := range filesMap {
@@ -290,6 +239,84 @@ func CollectAllChangedFilesUnfiltered(baseRef string) ([]string, error) {
 	}
 	sort.Strings(out)
 	return out, nil
+}
+
+func gitDiffFiles(root string, args []string, filesMap map[string]bool) error {
+	cmd := exec.Command("git", args...)
+	cmd.Dir = root
+	out, err := cmd.Output()
+	if err != nil {
+		return fmt.Errorf("git %s failed: %w", strings.Join(args, " "), err)
+	}
+	for line := range strings.SplitSeq(string(out), "\n") {
+		if t := strings.TrimSpace(line); t != "" {
+			filesMap[filepath.Join(root, filepath.FromSlash(t))] = true
+		}
+	}
+	return nil
+}
+
+func gitStatusFiles(root string, filesMap map[string]bool) error {
+	cmd := exec.Command("git", "status", "--porcelain", "-uall")
+	cmd.Dir = root
+	out, err := cmd.Output()
+	if err != nil {
+		return fmt.Errorf("git status failed: %w", err)
+	}
+	for rawLine := range strings.SplitSeq(string(out), "\n") {
+		line := strings.TrimRight(rawLine, "\r\n")
+		if len(line) < 4 {
+			continue
+		}
+		entry := strings.TrimSpace(line[3:])
+		var candidates []string
+		if strings.Contains(entry, " -> ") {
+			candidates = append(candidates, strings.Split(entry, " -> ")...)
+		} else {
+			candidates = append(candidates, entry)
+		}
+
+		for _, c := range candidates {
+			c = strings.Trim(strings.TrimSpace(c), "\"")
+			if c == "" {
+				continue
+			}
+			fullPath := filepath.Join(root, filepath.FromSlash(c))
+			info, statErr := os.Stat(fullPath)
+			if statErr == nil && info.IsDir() {
+				if err := filepath.Walk(fullPath, func(path string, fi os.FileInfo, walkErr error) error {
+					if walkErr == nil && !fi.IsDir() {
+						filesMap[path] = true
+					}
+					return nil
+				}); err != nil {
+					return fmt.Errorf("failed to walk %s: %w", fullPath, err)
+				}
+			} else {
+				filesMap[fullPath] = true
+			}
+		}
+	}
+	return nil
+}
+
+func modifiedDistFiles(root, baseRef string, filesMap map[string]bool) {
+	distDir := filepath.Join(root, "dist")
+	entries, err := os.ReadDir(distDir)
+	if err != nil {
+		return
+	}
+	for _, entry := range entries {
+		if entry.IsDir() {
+			continue
+		}
+		target := filepath.Join(distDir, entry.Name())
+		if info, err := entry.Info(); err == nil {
+			if isDistModified(root, baseRef, info.ModTime()) {
+				filesMap[target] = true
+			}
+		}
+	}
 }
 
 // CollectAllChangedFiles returns changed Go, module, and dist artifact paths (absolute).
@@ -300,9 +327,7 @@ func CollectAllChangedFiles(baseRef string) ([]string, error) {
 	}
 	var changedFiles []string
 	for _, f := range allFiles {
-		base := filepath.Base(f)
-		clean := filepath.ToSlash(f)
-		if strings.HasSuffix(clean, ".go") || base == "go.mod" || base == "go.sum" || strings.Contains(clean, "/dist/") || strings.HasPrefix(clean, "dist/") {
+		if shared.IsCodeOrArtifactFile(f) {
 			changedFiles = append(changedFiles, f)
 		}
 	}
@@ -331,9 +356,10 @@ func runNativeAffectedAnalysisWithFiles(changedGoFiles []string) ([]string, erro
 	dec := json.NewDecoder(bytes.NewReader(listOut))
 	for dec.More() {
 		var p shared.PackageInfo
-		if err := dec.Decode(&p); err == nil {
-			pkgs = append(pkgs, p)
+		if err := dec.Decode(&p); err != nil {
+			return nil, fmt.Errorf("failed to decode go list output: %w", err)
 		}
+		pkgs = append(pkgs, p)
 	}
 
 	return computeAffectedPackages(pkgs, changedGoFiles), nil

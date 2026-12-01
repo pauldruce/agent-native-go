@@ -78,8 +78,7 @@ func (c *Client) Prompt(ctx context.Context, prompt string) (string, error) {
 	execCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 
-	systemPrompt := fmt.Sprintf("Perform this calculation and return ONLY the final answer, without explanation: %s", prompt)
-	cmd := exec.CommandContext(execCtx, bin, "-p", systemPrompt)
+	cmd := exec.CommandContext(execCtx, bin, "-p", prompt)
 	out, err := cmd.CombinedOutput()
 	trimmed := strings.TrimSpace(string(out))
 

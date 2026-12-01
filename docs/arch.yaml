@@ -63,17 +63,16 @@ systems:
     description: Default vibe calculation backend.
     doc: docs/architecture.md#c4-level-1-system-context
     adaptors:
-      - internal/adaptors/calculator/vibe
+      - internal/adaptors/external/agy
 
   - id: host-os
     name: Host OS & Terminal
     technology: Filesystem / stdio
-    description: Staged atomic file updates, OS paths, and stdout/stderr.
+    description: Staged directory updates with rollback, and stdout/stderr.
     doc: docs/architecture.md#c4-level-1-system-context
     adaptors:
       - internal/adaptors/updater/filesystem
       - internal/adaptors/external/platform/display
-      - internal/adaptors/external/filesystems/storage/history
       - internal/dependencies
 
   - id: git-go

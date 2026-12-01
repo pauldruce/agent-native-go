@@ -1,10 +1,6 @@
 package scientific
 
-import (
-	"errors"
-	"math"
-)
-
+import "errors"
 
 type Engine struct{}
 
@@ -12,28 +8,13 @@ func New() *Engine {
 	return &Engine{}
 }
 
-func (e *Engine) Power(a, b int) int {
+func (e *Engine) Power(a, b int) (int, error) {
+	if b < 0 {
+		return 0, errors.New("negative exponent not supported for integer power")
+	}
 	res := 1
 	for range b {
 		res *= a
-	}
-	return res
-}
-
-func (e *Engine) SquareRoot(a int) (int, error) {
-	if a < 0 {
-		return 0, errors.New("cannot calculate square root of negative number")
-	}
-	return int(math.Sqrt(float64(a))), nil
-}
-
-func (e *Engine) Factorial(n int) (int, error) {
-	if n < 0 {
-		return 0, errors.New("cannot calculate factorial of negative number")
-	}
-	res := 1
-	for i := 2; i <= n; i++ {
-		res *= i
 	}
 	return res, nil
 }

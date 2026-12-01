@@ -19,7 +19,6 @@ func TestReadGoModAndRelImportPath(t *testing.T) {
 	info, err := shared.ReadGoMod(tmp)
 	require.NoError(t, err)
 	assert.Equal(t, "example.com/my-app", info.ModulePath)
-	assert.Equal(t, "1.26.0", info.GoVersion)
 
 	assert.Equal(t, ".", shared.RelImportPath("example.com/my-app", "example.com/my-app"))
 	assert.Equal(t, "cmd/app", shared.RelImportPath("example.com/my-app", "example.com/my-app/cmd/app"))
@@ -140,10 +139,6 @@ func TestDiscoverBinariesAndWirePackages(t *testing.T) {
 		}
 		assert.Equal(t, []string{"app:cmd/app", "worker:cmd/worker"}, names)
 
-		toolingMains, err := shared.DiscoverToolingMains(root)
-		require.NoError(t, err)
-		assert.Equal(t, []string{"internal/tools/ci"}, toolingMains)
-
 		wirePkgs, err := shared.DiscoverWirePackages(root)
 		require.NoError(t, err)
 		assert.Equal(t, []string{"cmd/app"}, wirePkgs)
@@ -167,10 +162,6 @@ func TestDiscoverBinariesAndWirePackages(t *testing.T) {
 		assert.Equal(t, "my-cli", bins[0].Name)
 		assert.Equal(t, ".", bins[0].RelPath)
 		assert.Equal(t, "github.com/acme/my-cli", bins[0].ImportPath)
-
-		tooling, err := shared.DiscoverToolingMains(tmp)
-		require.NoError(t, err)
-		assert.Equal(t, []string{"internal/tools/ci"}, tooling)
 
 		wirePkgs, err := shared.DiscoverWirePackages(tmp)
 		require.NoError(t, err)

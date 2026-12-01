@@ -17,7 +17,6 @@ var DefaultBuildTargets = []TargetOSArch{
 // GoModInfo holds metadata parsed from go.mod.
 type GoModInfo struct {
 	ModulePath string
-	GoVersion  string
 }
 
 // RuntimeBinary describes a discovered runtime `package main` executable.

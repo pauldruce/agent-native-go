@@ -8,15 +8,35 @@ linters:
     - durationcheck
     - errorlint
     - exptostd
+    - funlen
     - gocheckcompilerdirectives
     - gocritic
     - modernize
     - nilerr
+    - nilnil
     - nolintlint
     - testifylint
     - thelper
+    - unconvert
+    - unparam
     - usetesting
+    - wastedassign
+  exclusions:
+    rules:
+      - path: _test\.go$
+        linters:
+          - funlen
   settings:
+    errcheck:
+      check-blank: true
+      exclude-functions:
+        - fmt.Fprint
+        - fmt.Fprintf
+        - fmt.Fprintln
+        - (*os.File).Close
+    funlen:
+      lines: 100
+      statements: 65
     depguard:
       # Dotted module path ensures $gostd only matches Go stdlib, so
       # list-mode: strict + allow: enforces Clean Architecture boundaries alone.

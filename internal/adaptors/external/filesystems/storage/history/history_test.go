@@ -3,6 +3,8 @@ package history_test
 import (
 	"testing"
 
+	"github.com/stretchr/testify/require"
+
 	"github.com/pauldruce/agent-native-go/internal/adaptors/external/filesystems/storage/history"
 	"github.com/pauldruce/agent-native-go/internal/entities"
 )
@@ -10,8 +12,8 @@ import (
 func TestMemoryStore(t *testing.T) {
 	s := history.New()
 
-	_ = s.Save(entities.Record{Operation: "add", Result: 5})
-	_ = s.Save(entities.Record{Operation: "mul", Result: 20})
+	require.NoError(t, s.Save(entities.Record{Operation: "add", Result: 5}))
+	require.NoError(t, s.Save(entities.Record{Operation: "mul", Result: 20}))
 
 	recent, err := s.GetRecent(1)
 	if err != nil || len(recent) != 1 {

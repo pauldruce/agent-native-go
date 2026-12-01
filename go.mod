@@ -11,12 +11,16 @@ require (
 	gopkg.in/yaml.v3 v3.0.1
 )
 
-require github.com/google/go-cmp v0.7.0 // indirect
+require (
+	github.com/google/go-cmp v0.7.0 // indirect
+	golang.org/x/telemetry v0.0.0-20260811182544-a038080d80e5 // indirect
+)
 
 tool (
 	github.com/google/wire/cmd/wire
 	github.com/loov/goda
 	github.com/vektra/mockery/v3
+	golang.org/x/tools/cmd/deadcode
 )
 
 require (

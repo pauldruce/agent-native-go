@@ -13,22 +13,24 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func setupDepguardModule(t *testing.T, modName string) (string, string) {
+func resolveGolangciLint(t *testing.T, repoRoot string) string {
 	t.Helper()
-	repoRoot := shared.FindModuleRoot()
-	glintBin := ""
 	whichCmd := exec.Command("mise", "which", "golangci-lint")
 	whichCmd.Dir = repoRoot
 	if out, err := whichCmd.Output(); err == nil {
-		glintBin = strings.TrimSpace(string(out))
-	}
-	if glintBin == "" {
-		resolved, err := exec.LookPath("golangci-lint")
-		if err != nil {
-			t.Skip("golangci-lint not installed on PATH; skipping MW-05 depguard test")
+		if glintBin := strings.TrimSpace(string(out)); glintBin != "" {
+			return glintBin
 		}
-		glintBin = resolved
 	}
+	resolved, err := exec.LookPath("golangci-lint")
+	if err != nil {
+		t.Skip("golangci-lint not installed on PATH; skipping MW-05 depguard test")
+	}
+	return resolved
+}
+
+func setupDepguardModule(t *testing.T, repoRoot, modName string) string {
+	t.Helper()
 
 	cfgBytes, err := os.ReadFile(filepath.Join(repoRoot, ".golangci.yml"))
 	require.NoError(t, err)
@@ -62,7 +64,7 @@ func setupDepguardModule(t *testing.T, modName string) (string, string) {
 		require.NoError(t, os.MkdirAll(filepath.Dir(p), 0755))
 		require.NoError(t, os.WriteFile(p, []byte(src), 0644))
 	}
-	return tmp, glintBin
+	return tmp
 }
 
 func runDepguard(glintBin, dir string) (string, error) {
@@ -73,7 +75,9 @@ func runDepguard(glintBin, dir string) (string, error) {
 }
 
 func TestDepguardRules_MW05(t *testing.T) {
-	cleanDir, glintBin := setupDepguardModule(t, "github.com/pauldruce/agent-native-go")
+	repoRoot := shared.FindModuleRoot()
+	glintBin := resolveGolangciLint(t, repoRoot)
+	cleanDir := setupDepguardModule(t, repoRoot, "github.com/pauldruce/agent-native-go")
 	out, err := runDepguard(glintBin, cleanDir)
 	require.NoError(t, err, "clean stub module must pass depguard; got:\n%s", out)
 
@@ -228,12 +232,12 @@ func TestDepguardRules_MW05(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			dir, glint := setupDepguardModule(t, "github.com/pauldruce/agent-native-go")
+			dir := setupDepguardModule(t, repoRoot, "github.com/pauldruce/agent-native-go")
 			p := filepath.Join(dir, filepath.FromSlash(tc.relFile))
 			require.NoError(t, os.MkdirAll(filepath.Dir(p), 0755))
 			require.NoError(t, os.WriteFile(p, []byte(tc.content), 0644))
 
-			gotOut, err := runDepguard(glint, dir)
+			gotOut, err := runDepguard(glintBin, dir)
 			if tc.wantFail {
 				require.Error(t, err, "expected depguard failure for %s", tc.name)
 				assert.Contains(t, gotOut, tc.wantSubst, "expected %q in output:\n%s", tc.wantSubst, gotOut)
@@ -244,11 +248,11 @@ func TestDepguardRules_MW05(t *testing.T) {
 	}
 
 	t.Run("ModuleRenameBreaksStrictInternalAllowLists", func(t *testing.T) {
-		dir, glint := setupDepguardModule(t, "example.com/renamed")
+		dir := setupDepguardModule(t, repoRoot, "example.com/renamed")
 		p := filepath.Join(dir, "internal/usecases/app/rename_probe.go")
 		require.NoError(t, os.WriteFile(p, []byte("package app\nimport \"example.com/renamed/internal/entities\"\nvar _ = entities.E{}\n"), 0644))
 
-		gotOut, err := runDepguard(glint, dir)
+		gotOut, err := runDepguard(glintBin, dir)
 		require.Error(t, err, "module rename must fail strict .golangci.yml allow-lists")
 		assert.Contains(t, gotOut, "layer-usecases")
 	})

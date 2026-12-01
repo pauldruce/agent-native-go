@@ -3,48 +3,24 @@ package vibe
 import (
 	"context"
 	"fmt"
-	"os/exec"
-	"strings"
-	"time"
 )
 
+// AgyClient defines the contract expected from the external Agy CLI driver.
+type AgyClient interface {
+	Prompt(ctx context.Context, prompt string) (string, error)
+}
+
 type AgyEngine struct {
-	binPath string
+	client AgyClient
 }
 
-func NewAgy() *AgyEngine {
-	return &AgyEngine{}
-}
-
-func NewAgyWithPath(binPath string) *AgyEngine {
-	return &AgyEngine{binPath: binPath}
+func NewAgy(client AgyClient) *AgyEngine {
+	return &AgyEngine{client: client}
 }
 
 func (e *AgyEngine) Calculate(prompt string) (string, error) {
-	bin := e.binPath
-	if bin == "" {
-		if path, err := exec.LookPath("agy"); err == nil {
-			bin = path
-		} else {
-			return "", fmt.Errorf("agy executable not found on PATH")
-		}
+	if e.client == nil {
+		return "", fmt.Errorf("agy client not initialized")
 	}
-
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-
-	systemPrompt := fmt.Sprintf("Perform this calculation and return ONLY the final answer, without explanation: %s", prompt)
-	cmd := exec.CommandContext(ctx, bin, "-p", systemPrompt)
-	out, err := cmd.CombinedOutput()
-	trimmed := strings.TrimSpace(string(out))
-
-	if err != nil {
-		return "", fmt.Errorf("agy vibe execution error: %w (output: %s)", err, trimmed)
-	}
-
-	if len(trimmed) == 0 {
-		return "", fmt.Errorf("agy returned empty response")
-	}
-
-	return trimmed, nil
+	return e.client.Prompt(context.Background(), formatCalcPrompt(prompt))
 }

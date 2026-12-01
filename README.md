@@ -28,10 +28,12 @@ mise run ci:plan               # Preview incremental CI stages from git diff
 
 | Document | Purpose |
 | :--- | :--- |
-| [AGENTS.md](AGENTS.md) | Entry rules, forbidden edits, and daily CLI commands for coding agents. |
+| [AGENTS.md](AGENTS.md) | Navigation workflow, verification commands, and architecture rules for coding agents. |
 | [agentic-workflow-overview.md](docs/agentic-workflow-overview.md) | System map, single-authority boundaries, agentic workflow loop, and live demo script. |
 | [meta-test-walkthrough.md](docs/meta-test-walkthrough.md) | Walkthrough of `MW-01` through `MW-16` and `BL-01` through `BL-04` across CI test suites. |
 | [architecture.md](docs/architecture.md) | C4 context and container prose, Clean Architecture rules, and system test coupling. |
 | [arch.yaml](docs/arch.yaml) | Machine-readable architecture manifest for containers, external systems, and doc policy. |
 | [ci-setup.md](docs/ci-setup.md) | Five-stage incremental pipeline contract for GitHub Actions, GitLab CI, and TeamCity. |
-| [meta-workflow-evals.md](docs/designs/meta-workflow-evals.md) | Three-tier meta-workflow evaluation matrix and empirical rollout design. |
+| [local-environment.md](docs/local-environment.md) | Project-local `.private/` cache layout, sandbox exclusions, and `gopls` MCP plugin setup. |
+| [codebase-cleanup-plan.md](docs/plans/codebase-cleanup-plan.md) | Completed codebase audit and cleanup workstream plan. |
+| [meta-workflow-evals.md](docs/designs/meta-workflow-evals.md) | Historical three-tier meta-workflow evaluation matrix and empirical rollout design. |

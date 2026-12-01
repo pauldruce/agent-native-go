@@ -1,7 +1,6 @@
 package dependencies
 
 type ToolSpec struct {
-	ID           string
 	DisplayName  string
 	Versions     []string
 	DefaultPaths map[string][]string
@@ -9,7 +8,6 @@ type ToolSpec struct {
 
 var Catalog = map[string]ToolSpec{
 	"matlab": {
-		ID:          "matlab",
 		DisplayName: "MATLAB",
 		Versions:    []string{"R2020b", "R2023a", "R2024a", "R2024b", "R2025a", "R2025b"},
 		DefaultPaths: map[string][]string{
@@ -19,13 +17,21 @@ var Catalog = map[string]ToolSpec{
 		},
 	},
 	"claude": {
-		ID:          "claude",
 		DisplayName: "Claude",
 		Versions:    []string{"latest"},
 		DefaultPaths: map[string][]string{
 			"darwin":  {"~/.local/bin/claude", "~/.local/share/mise/shims/claude", "/usr/local/bin/claude"},
 			"linux":   {"~/.local/bin/claude", "~/.local/share/mise/shims/claude", "/usr/bin/claude"},
 			"windows": {`%USERPROFILE%\.local\bin\claude.exe`},
+		},
+	},
+	"agy": {
+		DisplayName: "Agy",
+		Versions:    []string{"latest"},
+		DefaultPaths: map[string][]string{
+			"darwin":  {"~/.local/bin/agy", "~/.local/share/mise/shims/agy", "/usr/local/bin/agy"},
+			"linux":   {"~/.local/bin/agy", "~/.local/share/mise/shims/agy", "/usr/bin/agy"},
+			"windows": {`%USERPROFILE%\.local\bin\agy.exe`},
 		},
 	},
 }

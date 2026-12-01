@@ -20,11 +20,6 @@ func New(client Client) *Engine {
 	return &Engine{client: client}
 }
 
-// NewDefault creates an Engine without an injected client.
-func NewDefault() *Engine {
-	return &Engine{}
-}
-
 // Eval delegates expression execution to the external driver client.
 func (e *Engine) Eval(expr string) (string, error) {
 	if e.client == nil {

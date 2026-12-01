@@ -28,9 +28,10 @@ Do not guess package layouts or maintain static L3/L4 tables—query C4 docs for
 | Enforce import boundaries | `mise run check:imports` | `golangci-lint run --enable-only=depguard ./...` |
 | Check architecture & doc drift | `mise run arch:check` | `go run ./internal/tools/ci arch check` |
 | Check `pkg/` API breaks | `mise run check:api` | `go run ./internal/tools/ci check-api` |
+| Check unreachable functions | `mise run check:deadcode` | `go tool deadcode -test ./...` |
 | Check Wire DI freshness | `mise run wire:check` | `go run ./internal/tools/ci wire-check` |
 | Regenerate Wire DI | `mise run wire` | `go run ./internal/tools/ci wire` |
-| Compute CI execution plan | `mise run ci:plan` | `go run ./internal/tools/ci plan --json` |
+| Compute CI execution plan | `mise run ci:plan` | `go run ./internal/tools/ci plan` |
 | Test affected packages | `mise run test` | `go run ./internal/tools/ci test-affected` |
 | Run all tests (unit + system) | `mise run test:all` | `go test -v ./...` |
 | Cross-compile runtime binaries | `mise run ci:build` | `go run ./internal/tools/ci build` |
@@ -43,6 +44,14 @@ Do not guess package layouts or maintain static L3/L4 tables—query C4 docs for
 
 1. **Query before reading broadly**: Start with `mise run arch:map` and `mise run arch:inspect -- <target>` (which lists every package's production `files:` and `tests:`), then use `mise exec -- gopls` (`implementation`, `references`, `workspace_symbol`) to follow only the exact symbols and test files needed. Skip reading `*.svg` files directly; read `docs/arch.yaml` and `docs/diagrams/*.d2` instead.
 2. **Behavioral ground truth**: Treat co-located `*_test.go` files and `tests/system/...` as authoritative specs.
-3. **Architecture & vendor-neutrality**: Run `mise run check:imports` and `mise run arch:check` after structural changes (`mise run wire:check` after editing `wire.go`). `internal/tools/ci` must stay vendor-neutral (zero `TEAMCITY_*`, `GITHUB_*`, `GITLAB_*`, or `##teamcity` strings). Optional harness `Stop` hooks / `arch-sync` skills are only thin wrappers around `arch check --json`.
+3. **Architecture & vendor-neutrality**: Run `mise run check:imports` and `mise run arch:check` after structural changes (`mise run wire:check` after editing `wire.go`). `internal/tools/ci` must stay vendor-neutral (zero `TEAMCITY_*`, `GITHUB_*`, `GITLAB_*`, or `##teamcity` strings).
 4. **Keep docs & diagrams synced**: Whenever adding or removing runtime `package main` binaries, external I/O systems, or adaptors, update `docs/arch.yaml` and `docs/architecture.md`, then run `mise run arch:render && mise run arch:check`.
 5. **Module-rename & new-subtree checklist**: When cloning this template under a new `go.mod` module path or adding any `internal/*` / `internal/adaptors/*` subtree, update both the `allow:` prefixes and intra-module `deny:` prefixes in [`.golangci.yml`](.golangci.yml), then run `mise run check:imports`.
+
+## Golden Principles
+
+- **External CLI isolation**: External CLIs live in `internal/adaptors/external/<tool>` and resolve binaries via `internal/dependencies`; domain prompt framing stays in `internal/adaptors/<domain>`.
+- **No silent error drops**: Never silence errors with `_ = ...` without a justified `//nolint:errcheck // reason` comment; CI tooling must fail closed.
+- **Isolated tests**: Use `t.TempDir()` for filesystem and git tests; never write to or mutate the live working tree.
+- **Test with generated mocks**: When a package has generated mocks, test orchestration and error paths against them rather than writing pass-through wrapper tests.
+- **Small cohesive files**: Keep non-generated `.go` files `<= 600` lines; split cohesive concerns into sibling files in the same package.

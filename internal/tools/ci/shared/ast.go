@@ -1,7 +1,9 @@
 package shared
 
 import (
+	"bufio"
 	"fmt"
+	"go/ast"
 	"go/build"
 	"go/build/constraint"
 	"go/parser"
@@ -39,7 +41,7 @@ func FindModuleRoot() string {
 	return "."
 }
 
-// ReadGoMod parses module path and Go toolchain version from root/go.mod.
+// ReadGoMod parses the module path from root/go.mod.
 func ReadGoMod(root string) (GoModInfo, error) {
 	goModPath := filepath.Join(root, "go.mod")
 	data, err := os.ReadFile(goModPath)
@@ -53,13 +55,8 @@ func ReadGoMod(root string) (GoModInfo, error) {
 	if f.Module == nil || f.Module.Mod.Path == "" {
 		return GoModInfo{}, fmt.Errorf("unable to determine module path from go.mod")
 	}
-	goVer := ""
-	if f.Go != nil {
-		goVer = f.Go.Version
-	}
 	return GoModInfo{
 		ModulePath: f.Module.Mod.Path,
-		GoVersion:  goVer,
 	}, nil
 }
 
@@ -110,124 +107,13 @@ func LoadModulePackagesForTargets(rootDir string, targets []TargetOSArch) ([]Pac
 			return filepath.SkipDir
 		}
 
-		entries, readErr := os.ReadDir(path)
-		if readErr != nil {
-			return nil //nolint:nilerr // skip unreadable directories during package discovery
+		pkgInfo, ok, parseDirErr := parsePackageDir(rootDir, path, modInfo.ModulePath, targets, contexts, fset)
+		if parseDirErr != nil {
+			return parseDirErr
 		}
-
-		hasWireInject := false
-		var matchedFiles []string
-		for _, entry := range entries {
-			if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".go") {
-				continue
-			}
-			fname := entry.Name()
-			if fileHasWireInject(filepath.Join(path, fname)) {
-				hasWireInject = true
-			}
-			if targets == nil {
-				matchedFiles = append(matchedFiles, fname)
-				continue
-			}
-			for i := range contexts {
-				ok, matchErr := contexts[i].MatchFile(path, fname)
-				if matchErr == nil && ok {
-					matchedFiles = append(matchedFiles, fname)
-					break
-				}
-			}
+		if ok {
+			packages = append(packages, pkgInfo)
 		}
-
-		if len(matchedFiles) == 0 {
-			return nil
-		}
-
-		relDir, _ := filepath.Rel(rootDir, path)
-		relDir = filepath.ToSlash(relDir)
-		importPath := modInfo.ModulePath
-		if relDir != "." {
-			importPath = modInfo.ModulePath + "/" + relDir
-		}
-
-		var nonTestPkgName string
-		var testPkgName string
-		goFilesMap := make(map[string]bool)
-		prodImportsMap := make(map[string]bool)
-		testImportsMap := make(map[string]bool)
-		artifactsMap := make(map[string]bool)
-		testFilesMap := make(map[string]bool)
-
-		for _, fname := range matchedFiles {
-			astFile, parseErr := parser.ParseFile(fset, filepath.Join(path, fname), nil, parser.ImportsOnly|parser.ParseComments)
-			if parseErr != nil {
-				continue
-			}
-
-			isTest := strings.HasSuffix(fname, "_test.go")
-			if isTest {
-				testFilesMap[fname] = true
-				if testPkgName == "" && astFile.Name != nil {
-					testPkgName = astFile.Name.Name
-				}
-			} else {
-				goFilesMap[fname] = true
-				if nonTestPkgName == "" && astFile.Name != nil {
-					nonTestPkgName = astFile.Name.Name
-				}
-			}
-
-			for _, imp := range astFile.Imports {
-				rawPath := strings.Trim(imp.Path.Value, `"`)
-				if isTest {
-					testImportsMap[rawPath] = true
-				} else {
-					prodImportsMap[rawPath] = true
-				}
-			}
-
-			for _, commentGroup := range astFile.Comments {
-				for _, comment := range commentGroup.List {
-					text := strings.TrimSpace(strings.TrimPrefix(comment.Text, "//"))
-					text = strings.TrimSpace(strings.TrimPrefix(text, "/*"))
-					text = strings.TrimSpace(strings.TrimSuffix(text, "*/"))
-					for line := range strings.SplitSeq(text, "\n") {
-						line = strings.TrimSpace(line)
-						if strings.HasPrefix(line, "+ci:depends_on ") || strings.HasPrefix(line, "ci:depends_on ") {
-							target := strings.TrimSpace(strings.TrimPrefix(strings.TrimPrefix(line, "+ci:depends_on "), "ci:depends_on "))
-							if target != "" {
-								testImportsMap[target] = true
-							}
-						} else if strings.HasPrefix(line, "+ci:artifact ") || strings.HasPrefix(line, "ci:artifact ") {
-							artifact := strings.TrimSpace(strings.TrimPrefix(strings.TrimPrefix(line, "+ci:artifact "), "ci:artifact "))
-							if artifact != "" {
-								artifactsMap[artifact] = true
-							}
-						}
-					}
-				}
-			}
-		}
-
-		pkgName := nonTestPkgName
-		if pkgName == "" {
-			pkgName = testPkgName
-		}
-		if pkgName == "" {
-			return nil
-		}
-
-		absDir, _ := filepath.Abs(path)
-		packages = append(packages, PackageInfo{
-			ImportPath:    importPath,
-			Dir:           absDir,
-			PackageName:   pkgName,
-			GoFiles:       sortedKeys(goFilesMap),
-			Imports:       sortedKeys(prodImportsMap),
-			TestImports:   sortedKeys(testImportsMap),
-			TestFiles:     sortedKeys(testFilesMap),
-			Artifacts:     sortedKeys(artifactsMap),
-			HasWireInject: hasWireInject,
-		})
 		return nil
 	})
 	if err != nil {
@@ -238,6 +124,133 @@ func LoadModulePackagesForTargets(rootDir string, targets []TargetOSArch) ([]Pac
 		return packages[i].ImportPath < packages[j].ImportPath
 	})
 	return packages, nil
+}
+
+func parsePackageDir(
+	rootDir, path, modPath string,
+	targets []TargetOSArch,
+	contexts []build.Context,
+	fset *token.FileSet,
+) (PackageInfo, bool, error) {
+	matchedFiles, hasWireInject, ok := matchDirGoFiles(path, targets, contexts)
+	if !ok {
+		return PackageInfo{}, false, nil
+	}
+
+	relDir, err := filepath.Rel(rootDir, path)
+	if err != nil {
+		return PackageInfo{}, false, err
+	}
+	relDir = filepath.ToSlash(relDir)
+	importPath := modPath
+	if relDir != "." {
+		importPath = modPath + "/" + relDir
+	}
+
+	pkgName, goFiles, prodImports, testImports, testFiles, artifacts := parseMatchedFiles(fset, path, matchedFiles)
+	if pkgName == "" {
+		return PackageInfo{}, false, nil
+	}
+
+	absDir, err := filepath.Abs(path)
+	if err != nil {
+		return PackageInfo{}, false, err
+	}
+	return PackageInfo{
+		ImportPath:    importPath,
+		Dir:           absDir,
+		PackageName:   pkgName,
+		GoFiles:       goFiles,
+		Imports:       prodImports,
+		TestImports:   testImports,
+		TestFiles:     testFiles,
+		Artifacts:     artifacts,
+		HasWireInject: hasWireInject,
+	}, true, nil
+}
+
+func matchDirGoFiles(path string, targets []TargetOSArch, contexts []build.Context) ([]string, bool, bool) {
+	entries, readErr := os.ReadDir(path)
+	if readErr != nil {
+		return nil, false, false
+	}
+
+	hasWireInject := false
+	var matchedFiles []string
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".go") {
+			continue
+		}
+		fname := entry.Name()
+		if fileHasWireInject(filepath.Join(path, fname)) {
+			hasWireInject = true
+		}
+		if targets == nil {
+			matchedFiles = append(matchedFiles, fname)
+			continue
+		}
+		for i := range contexts {
+			ok, matchErr := contexts[i].MatchFile(path, fname)
+			if matchErr == nil && ok {
+				matchedFiles = append(matchedFiles, fname)
+				break
+			}
+		}
+	}
+	return matchedFiles, hasWireInject, len(matchedFiles) > 0
+}
+
+func parseMatchedFiles(fset *token.FileSet, path string, matchedFiles []string) (pkgName string, goFiles, prodImports, testImports, testFiles, artifacts []string) {
+	var nonTestPkgName string
+	var testPkgName string
+	goFilesMap := make(map[string]bool)
+	prodImportsMap := make(map[string]bool)
+	testImportsMap := make(map[string]bool)
+	artifactsMap := make(map[string]bool)
+	testFilesMap := make(map[string]bool)
+
+	for _, fname := range matchedFiles {
+		astFile, parseErr := parser.ParseFile(fset, filepath.Join(path, fname), nil, parser.ImportsOnly|parser.ParseComments)
+		if parseErr != nil {
+			continue
+		}
+
+		isTest := strings.HasSuffix(fname, "_test.go")
+		if isTest {
+			testFilesMap[fname] = true
+			if testPkgName == "" && astFile.Name != nil {
+				testPkgName = astFile.Name.Name
+			}
+		} else {
+			goFilesMap[fname] = true
+			if nonTestPkgName == "" && astFile.Name != nil {
+				nonTestPkgName = astFile.Name.Name
+			}
+		}
+
+		for _, imp := range astFile.Imports {
+			rawPath := strings.Trim(imp.Path.Value, `"`)
+			if isTest {
+				testImportsMap[rawPath] = true
+			} else {
+				prodImportsMap[rawPath] = true
+			}
+		}
+
+		dependsOn, fileArtifacts := ParseCIDirectives(astFile)
+		for _, target := range dependsOn {
+			testImportsMap[target] = true
+		}
+		for _, artifact := range fileArtifacts {
+			artifactsMap[artifact] = true
+		}
+	}
+
+	pkgName = nonTestPkgName
+	if pkgName == "" {
+		pkgName = testPkgName
+	}
+	return pkgName, sortedKeys(goFilesMap), sortedKeys(prodImportsMap), sortedKeys(testImportsMap), sortedKeys(testFilesMap), sortedKeys(artifactsMap)
 }
 
 // DiscoverRuntimeMains finds runtime `package main` binaries outside non-runtime directories.
@@ -290,19 +303,6 @@ func RuntimeMainsFromPackages(modPath string, pkgs []PackageInfo) ([]RuntimeBina
 	return bins, nil
 }
 
-// DiscoverToolingMains returns module-relative paths of `package main` packages under internal/tools/...
-func DiscoverToolingMains(rootDir string) ([]string, error) {
-	modInfo, err := ReadGoMod(rootDir)
-	if err != nil {
-		return nil, err
-	}
-	pkgs, err := LoadModulePackagesForTargets(rootDir, DefaultBuildTargets)
-	if err != nil {
-		return nil, err
-	}
-	return ToolingMainsFromPackages(modInfo.ModulePath, pkgs), nil
-}
-
 // ToolingMainsFromPackages extracts `package main` paths under internal/tools/... from preloaded packages.
 func ToolingMainsFromPackages(modPath string, pkgs []PackageInfo) []string {
 	var mains []string
@@ -350,13 +350,61 @@ func IsNonRuntimeRelPath(rel string) bool {
 	return false
 }
 
+// ParseCIDirectives extracts +ci:depends_on and +ci:artifact directive values from an AST file's comments.
+func ParseCIDirectives(f *ast.File) (dependsOn, artifacts []string) {
+	if f == nil {
+		return nil, nil
+	}
+	for _, commentGroup := range f.Comments {
+		for _, comment := range commentGroup.List {
+			text := strings.TrimSpace(strings.TrimPrefix(comment.Text, "//"))
+			text = strings.TrimSpace(strings.TrimPrefix(text, "/*"))
+			text = strings.TrimSpace(strings.TrimSuffix(text, "*/"))
+			for line := range strings.SplitSeq(text, "\n") {
+				line = strings.TrimSpace(line)
+				if strings.HasPrefix(line, "+ci:depends_on ") || strings.HasPrefix(line, "ci:depends_on ") {
+					target := strings.TrimSpace(strings.TrimPrefix(strings.TrimPrefix(line, "+ci:depends_on "), "ci:depends_on "))
+					if target != "" {
+						dependsOn = append(dependsOn, target)
+					}
+				} else if strings.HasPrefix(line, "+ci:artifact ") || strings.HasPrefix(line, "ci:artifact ") {
+					artifact := strings.TrimSpace(strings.TrimPrefix(strings.TrimPrefix(line, "+ci:artifact "), "ci:artifact "))
+					if artifact != "" {
+						artifacts = append(artifacts, artifact)
+					}
+				}
+			}
+		}
+	}
+	return dependsOn, artifacts
+}
+
+// IsCodeOrArtifactFile reports whether path is a Go source, module manifest, or dist artifact file.
+func IsCodeOrArtifactFile(path string) bool {
+	clean := filepath.ToSlash(path)
+	base := filepath.Base(clean)
+	return strings.HasSuffix(clean, ".go") ||
+		base == "go.mod" ||
+		base == "go.sum" ||
+		strings.Contains(clean, "/dist/") ||
+		strings.HasPrefix(clean, "dist/")
+}
+
+// IsSystemTestPackage reports whether a module-relative package path is a system test suite.
+func IsSystemTestPackage(rel string, artifacts []string) bool {
+	return rel == "tests/system" || strings.HasPrefix(rel, "tests/system/") || len(artifacts) > 0
+}
+
 func fileHasWireInject(path string) bool {
-	data, err := os.ReadFile(path)
+	f, err := os.Open(path)
 	if err != nil {
 		return false
 	}
-	for line := range strings.SplitSeq(string(data), "\n") {
-		trimmed := strings.TrimSpace(line)
+	defer func() { _ = f.Close() }()
+
+	scanner := bufio.NewScanner(f)
+	for scanner.Scan() {
+		trimmed := strings.TrimSpace(scanner.Text())
 		if strings.HasPrefix(trimmed, "package ") {
 			break
 		}

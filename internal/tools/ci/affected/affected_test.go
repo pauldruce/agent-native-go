@@ -21,18 +21,26 @@ func runGit(t *testing.T, dir string, args ...string) {
 }
 
 func TestFindAffectedPackages_IncludesUntrackedFiles(t *testing.T) {
-	targetDir := filepath.Join("..", "..", "..", "adaptors", "calculator", "vibe")
-	absTargetDir, err := filepath.Abs(targetDir)
-	require.NoError(t, err)
+	tmp := t.TempDir()
+	runGit(t, tmp, "init", "-b", "main")
+	runGit(t, tmp, "config", "user.name", "Test")
+	runGit(t, tmp, "config", "user.email", "test@example.com")
 
-	untrackedFile := filepath.Join(absTargetDir, "scratch_untracked_test_probe.go")
+	require.NoError(t, os.WriteFile(filepath.Join(tmp, "go.mod"), []byte("module example.com/demo\n\ngo 1.26.0\n"), 0644))
+	vibeDir := filepath.Join(tmp, "internal", "adaptors", "calculator", "vibe")
+	require.NoError(t, os.MkdirAll(vibeDir, 0755))
+	require.NoError(t, os.WriteFile(filepath.Join(vibeDir, "vibe.go"), []byte("package vibe\nfunc Ping() {}\n"), 0644))
+	runGit(t, tmp, "add", ".")
+	runGit(t, tmp, "commit", "-m", "initial")
+
+	untrackedFile := filepath.Join(vibeDir, "scratch_untracked_test_probe.go")
 	content := []byte("//go:build testprobe\n\npackage vibe\n\nfunc UntrackedProbe() {}\n")
 	require.NoError(t, os.WriteFile(untrackedFile, content, 0644))
-	t.Cleanup(func() { _ = os.Remove(untrackedFile) })
+	t.Chdir(tmp)
 
 	pkgs, err := affected.FindAffectedPackages("HEAD")
 	require.NoError(t, err)
-	assert.Contains(t, pkgs, "github.com/pauldruce/agent-native-go/internal/adaptors/calculator/vibe")
+	assert.Contains(t, pkgs, "example.com/demo/internal/adaptors/calculator/vibe")
 }
 
 func TestFindAffectedPackages_IncludesModifiedUnstagedFiles(t *testing.T) {
@@ -84,19 +92,38 @@ func TestCollectAllChangedFilesUnfiltered_SeparatesDocsAndConfig(t *testing.T) {
 }
 
 func TestFindAffectedPackages_PropagatesToSystemTests(t *testing.T) {
-	cmdDir := filepath.Join("..", "..", "..", "..", "cmd", "app")
-	absCmdDir, err := filepath.Abs(cmdDir)
-	require.NoError(t, err)
+	tmp := t.TempDir()
+	runGit(t, tmp, "init", "-b", "main")
+	runGit(t, tmp, "config", "user.name", "Test")
+	runGit(t, tmp, "config", "user.email", "test@example.com")
 
-	untrackedFile := filepath.Join(absCmdDir, "probe_untracked.go")
+	require.NoError(t, os.WriteFile(filepath.Join(tmp, "go.mod"), []byte("module example.com/demo\n\ngo 1.26.0\n"), 0644))
+	cmdDir := filepath.Join(tmp, "cmd", "app")
+	sysDir := filepath.Join(tmp, "tests", "system")
+	require.NoError(t, os.MkdirAll(cmdDir, 0755))
+	require.NoError(t, os.MkdirAll(sysDir, 0755))
+	require.NoError(t, os.WriteFile(filepath.Join(cmdDir, "main.go"), []byte("package main\nfunc main() {}\n"), 0644))
+	require.NoError(t, os.WriteFile(filepath.Join(sysDir, "suite_test.go"), []byte("// +ci:depends_on example.com/demo/cmd/app\npackage system_test\n"), 0644))
+	runGit(t, tmp, "add", ".")
+	runGit(t, tmp, "commit", "-m", "initial")
+
+	untrackedFile := filepath.Join(cmdDir, "probe_untracked.go")
 	content := []byte("//go:build testprobe\n\npackage main\n\nfunc Probe() {}\n")
 	require.NoError(t, os.WriteFile(untrackedFile, content, 0644))
-	t.Cleanup(func() { _ = os.Remove(untrackedFile) })
+	t.Chdir(tmp)
 
 	pkgs, err := affected.FindAffectedPackages("HEAD")
 	require.NoError(t, err)
-	assert.Contains(t, pkgs, "github.com/pauldruce/agent-native-go/cmd/app")
-	assert.Contains(t, pkgs, "github.com/pauldruce/agent-native-go/tests/system")
+	assert.Contains(t, pkgs, "example.com/demo/cmd/app")
+	assert.Contains(t, pkgs, "example.com/demo/tests/system")
+}
+
+func TestCollectAllChangedFilesUnfiltered_ErrorWhenGitFails(t *testing.T) {
+	tmp := t.TempDir()
+	t.Chdir(tmp)
+
+	_, err := affected.CollectAllChangedFilesUnfiltered("HEAD")
+	require.Error(t, err)
 }
 
 func TestFindAffectedPackages_DistArtifactModificationTriggersSystemTests(t *testing.T) {

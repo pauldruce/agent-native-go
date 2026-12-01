@@ -11,6 +11,7 @@ import (
 	"github.com/pauldruce/agent-native-go/internal/adaptors/calculator/matlab"
 	"github.com/pauldruce/agent-native-go/internal/adaptors/calculator/scientific"
 	"github.com/pauldruce/agent-native-go/internal/adaptors/calculator/vibe"
+	"github.com/pauldruce/agent-native-go/internal/adaptors/external/agy"
 	"github.com/pauldruce/agent-native-go/internal/adaptors/external/claudecode"
 	"github.com/pauldruce/agent-native-go/internal/adaptors/external/filesystems/storage/history"
 	externalmatlab "github.com/pauldruce/agent-native-go/internal/adaptors/external/matlab"
@@ -32,6 +33,8 @@ var CalculatorSet = wire.NewSet(
 	wire.Bind(new(calculator.MatlabEngine), new(*matlab.Engine)),
 	claudecode.NewClient,
 	wire.Bind(new(vibe.ClaudeClient), new(*claudecode.Client)),
+	agy.NewClient,
+	wire.Bind(new(vibe.AgyClient), new(*agy.Client)),
 	vibe.New,
 	wire.Bind(new(calculator.VibeEngine), new(*vibe.RouterEngine)),
 	calculator.NewWithAllEngines,

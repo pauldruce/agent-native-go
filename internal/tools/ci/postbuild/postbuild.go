@@ -3,7 +3,6 @@ package postbuild
 import (
 	"fmt"
 	"sort"
-	"strings"
 
 	"github.com/spf13/cobra"
 	"github.com/pauldruce/agent-native-go/internal/tools/ci/affected"
@@ -21,7 +20,10 @@ actual host operating system, ensuring filesystem operations and entrypoint flag
 		RunE: func(cmd *cobra.Command, args []string) error {
 			fmt.Println("=== [Stage 3: Post-Build Fidelity System Tests] ===")
 
-			baseRefFlag, _ := cmd.Flags().GetString("base-ref")
+			baseRefFlag, err := cmd.Flags().GetString("base-ref")
+			if err != nil {
+				return err
+			}
 			baseRef := shared.ResolveBaseRef(baseRefFlag)
 			root := shared.FindModuleRoot()
 			isFull := shared.IsFullRun(runAll)
@@ -78,7 +80,7 @@ func SelectSystemTestPackagesFromAffected(root string, affectedPkgs []string, ru
 	isSystemPkg := make(map[string]bool, len(allPkgs))
 	for _, p := range allPkgs {
 		rel := shared.RelImportPath(modInfo.ModulePath, p.ImportPath)
-		if rel == "tests/system" || strings.HasPrefix(rel, "tests/system/") || len(p.Artifacts) > 0 {
+		if shared.IsSystemTestPackage(rel, p.Artifacts) {
 			isSystemPkg[p.ImportPath] = true
 		}
 	}

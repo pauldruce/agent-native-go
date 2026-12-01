@@ -11,6 +11,8 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+const expectedFramedPrompt = "Perform this calculation and return ONLY the final answer, without explanation: what is 2 + 2?"
+
 func TestRouterEngine_DefaultBackend(t *testing.T) {
 	claudeMock := NewMockBackend(t)
 	agyMock := NewMockBackend(t)
@@ -69,7 +71,7 @@ func TestRouterEngine_UnknownBackend(t *testing.T) {
 
 func TestClaudeEngine_WithMockClient(t *testing.T) {
 	mockClient := NewMockClaudeClient(t)
-	mockClient.EXPECT().Prompt(mock.Anything, "what is 2 + 2?").Return("4", nil).Once()
+	mockClient.EXPECT().Prompt(mock.Anything, expectedFramedPrompt).Return("4", nil).Once()
 
 	engine := vibe.NewClaude(mockClient)
 	result, err := engine.Calculate("what is 2 + 2?")
@@ -84,8 +86,42 @@ func TestClaudeEngine_NilClientError(t *testing.T) {
 	assert.Contains(t, err.Error(), "claude client not initialized")
 }
 
-func TestAgyEngine_ExplicitMissingBinary(t *testing.T) {
-	engine := vibe.NewAgyWithPath("/nonexistent/bin/agy")
+func TestAgyEngine_WithMockClient(t *testing.T) {
+	mockClient := NewMockAgyClient(t)
+	mockClient.EXPECT().Prompt(mock.Anything, expectedFramedPrompt).Return("4", nil).Once()
+
+	engine := vibe.NewAgy(mockClient)
+	result, err := engine.Calculate("what is 2 + 2?")
+	require.NoError(t, err)
+	assert.Equal(t, "4", result)
+}
+
+func TestAgyEngine_ClientError(t *testing.T) {
+	mockClient := NewMockAgyClient(t)
+	mockClient.EXPECT().Prompt(mock.Anything, mock.Anything).Return("", errors.New("agy execution error")).Once()
+
+	engine := vibe.NewAgy(mockClient)
 	_, err := engine.Calculate("1 + 1")
 	require.Error(t, err)
+	assert.Contains(t, err.Error(), "agy execution error")
+}
+
+func TestAgyEngine_NilClientError(t *testing.T) {
+	engine := vibe.NewAgy(nil)
+	_, err := engine.Calculate("1 + 1")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "agy client not initialized")
+}
+
+func TestNew_RoutesToInjectedClients(t *testing.T) {
+	t.Setenv("VIBE_BACKEND", "")
+	claudeMock := NewMockClaudeClient(t)
+	agyMock := NewMockAgyClient(t)
+
+	agyMock.EXPECT().Prompt(mock.Anything, expectedFramedPrompt).Return("4", nil).Once()
+
+	router := vibe.New(claudeMock, agyMock)
+	result, err := router.Calculate("what is 2 + 2?")
+	require.NoError(t, err)
+	assert.Equal(t, "4", result)
 }

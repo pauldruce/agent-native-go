@@ -29,7 +29,10 @@ func NewCmd() *cobra.Command {
 		Long: `Inspects all exported Go APIs in public packages (pkg/...) and compares
 them against the base git reference to ensure no breaking changes were introduced.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			baseRef, _ := cmd.Flags().GetString("base-ref")
+			baseRef, err := cmd.Flags().GetString("base-ref")
+			if err != nil {
+				return err
+			}
 			return CheckAPICompatibility(shared.ResolveBaseRef(baseRef))
 		},
 	}
@@ -59,38 +62,70 @@ func CheckAPICompatibility(baseRef string) error {
 		return nil
 	}
 
-	diskPkgDirs := map[string]bool{}
-	if statErr == nil {
-		err := filepath.WalkDir(pkgRoot, func(path string, d fs.DirEntry, err error) error {
-			if err != nil {
-				return err
-			}
-			if !d.IsDir() {
-				return nil
-			}
-			entries, err := os.ReadDir(path)
-			if err != nil {
-				return err
-			}
-			for _, e := range entries {
-				if e.IsDir() || !strings.HasSuffix(e.Name(), ".go") || strings.HasSuffix(e.Name(), "_test.go") {
-					continue
-				}
-				if ok, matchErr := build.Default.MatchFile(path, e.Name()); matchErr == nil && ok {
-					rel, relErr := filepath.Rel(root, path)
-					if relErr == nil {
-						diskPkgDirs[filepath.ToSlash(rel)] = true
-					}
-					break
-				}
-			}
-			return nil
-		})
-		if err != nil {
-			return fmt.Errorf("failed to scan pkg directory: %w", err)
-		}
+	diskPkgDirs, err := collectDiskPkgDirs(root, pkgRoot, statErr == nil)
+	if err != nil {
+		return err
 	}
 
+	allDirs := mergeAndSortPkgDirs(diskPkgDirs, basePkgFiles)
+	if len(allDirs) == 0 {
+		fmt.Println("    [INFO] 'pkg/' directory exists but contains no Go packages.")
+		return nil
+	}
+
+	hasIncompatible, removedCount, err := evaluatePkgDirs(root, baseRef, resolvedRef, hasBase, allDirs, diskPkgDirs, basePkgFiles)
+	if err != nil {
+		return err
+	}
+
+	if hasIncompatible {
+		if removedCount > 0 {
+			return fmt.Errorf("breaking API changes (%d package(s) removed) detected in public 'pkg/' packages against %s", removedCount, baseRef)
+		}
+		return fmt.Errorf("breaking API changes detected in public 'pkg/' packages against %s", baseRef)
+	}
+
+	fmt.Println("    [OK] All public API changes are backward-compatible.")
+	return nil
+}
+
+func collectDiskPkgDirs(root, pkgRoot string, hasPkgRoot bool) (map[string]bool, error) {
+	diskPkgDirs := map[string]bool{}
+	if !hasPkgRoot {
+		return diskPkgDirs, nil
+	}
+	err := filepath.WalkDir(pkgRoot, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if !d.IsDir() {
+			return nil
+		}
+		entries, err := os.ReadDir(path)
+		if err != nil {
+			return err
+		}
+		for _, e := range entries {
+			if e.IsDir() || !strings.HasSuffix(e.Name(), ".go") || strings.HasSuffix(e.Name(), "_test.go") {
+				continue
+			}
+			if ok, matchErr := build.Default.MatchFile(path, e.Name()); matchErr == nil && ok {
+				rel, relErr := filepath.Rel(root, path)
+				if relErr == nil {
+					diskPkgDirs[filepath.ToSlash(rel)] = true
+				}
+				break
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("failed to scan pkg directory: %w", err)
+	}
+	return diskPkgDirs, nil
+}
+
+func mergeAndSortPkgDirs(diskPkgDirs map[string]bool, basePkgFiles map[string][]string) []string {
 	allDirSet := map[string]bool{}
 	for d := range diskPkgDirs {
 		allDirSet[d] = true
@@ -98,17 +133,21 @@ func CheckAPICompatibility(baseRef string) error {
 	for d := range basePkgFiles {
 		allDirSet[d] = true
 	}
-	if len(allDirSet) == 0 {
-		fmt.Println("    [INFO] 'pkg/' directory exists but contains no Go packages.")
-		return nil
-	}
-
 	allDirs := make([]string, 0, len(allDirSet))
 	for d := range allDirSet {
 		allDirs = append(allDirs, d)
 	}
 	sort.Strings(allDirs)
+	return allDirs
+}
 
+func evaluatePkgDirs(
+	root, baseRef, resolvedRef string,
+	hasBase bool,
+	allDirs []string,
+	diskPkgDirs map[string]bool,
+	basePkgFiles map[string][]string,
+) (bool, int, error) {
 	var hasIncompatible bool
 	removedCount := 0
 	for _, relDir := range allDirs {
@@ -122,7 +161,7 @@ func CheckAPICompatibility(baseRef string) error {
 
 		report, err := diffPackage(root, relDir, resolvedRef, hasBase, basePkgFiles[relDir])
 		if err != nil {
-			return fmt.Errorf("API diff failed for %s: %w", relDir, err)
+			return false, 0, fmt.Errorf("API diff failed for %s: %w", relDir, err)
 		}
 
 		if len(report.Changes) == 0 {
@@ -140,16 +179,7 @@ func CheckAPICompatibility(baseRef string) error {
 			}
 		}
 	}
-
-	if hasIncompatible {
-		if removedCount > 0 {
-			return fmt.Errorf("breaking API changes (%d package(s) removed) detected in public 'pkg/' packages against %s", removedCount, baseRef)
-		}
-		return fmt.Errorf("breaking API changes detected in public 'pkg/' packages against %s", baseRef)
-	}
-
-	fmt.Println("    [OK] All public API changes are backward-compatible.")
-	return nil
+	return hasIncompatible, removedCount, nil
 }
 
 func listBasePkgGoFiles(root, resolvedRef string) (map[string][]string, error) {
@@ -216,7 +246,7 @@ func diffPackage(root, relDir, resolvedRef string, hasBase bool, baseRelFiles []
 	if err != nil {
 		return apidiff.Report{}, err
 	}
-	defer func() { _ = os.RemoveAll(tmpOldDir) }()
+	defer func() { _ = os.RemoveAll(tmpOldDir) }() //nolint:errcheck // best-effort temp cleanup
 
 	var oldFiles []*ast.File
 	for _, relPath := range baseRelFiles {

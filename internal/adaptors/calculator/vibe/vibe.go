@@ -15,24 +15,15 @@ type RouterEngine struct {
 	defaultBackend string
 }
 
-func New(claudeClient ClaudeClient) *RouterEngine {
-	return newRouterWithClaude(NewClaude(claudeClient))
-}
-
-// NewDefault creates a RouterEngine without an injected Claude driver for non-Wire fallback paths.
-func NewDefault() *RouterEngine {
-	return newRouterWithClaude(NewClaude(nil))
-}
-
-func newRouterWithClaude(claudeEngine *ClaudeEngine) *RouterEngine {
+func New(claudeClient ClaudeClient, agyClient AgyClient) *RouterEngine {
 	defaultBackend := "agy"
 	if env := os.Getenv("VIBE_BACKEND"); env != "" {
 		defaultBackend = strings.ToLower(strings.TrimSpace(env))
 	}
 
 	return NewRouter(map[string]Backend{
-		"claude": claudeEngine,
-		"agy":    NewAgy(),
+		"claude": NewClaude(claudeClient),
+		"agy":    NewAgy(agyClient),
 	}, defaultBackend)
 }
 
@@ -62,4 +53,8 @@ func (r *RouterEngine) Calculate(prompt string) (string, error) {
 	}
 
 	return engine.Calculate(cleanPrompt)
+}
+
+func formatCalcPrompt(prompt string) string {
+	return fmt.Sprintf("Perform this calculation and return ONLY the final answer, without explanation: %s", prompt)
 }
