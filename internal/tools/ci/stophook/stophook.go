@@ -2,6 +2,8 @@ package stophook
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -12,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/pauldruce/agent-native-go/internal/tools/ci/arch"
+	"github.com/pauldruce/agent-native-go/internal/tools/ci/codegen"
 	"github.com/pauldruce/agent-native-go/internal/tools/ci/shared"
 
 	"github.com/spf13/cobra"
@@ -35,9 +38,10 @@ type Output struct {
 
 // Plan describes which checks should run for a set of changed files.
 type Plan struct {
-	NeedsArch     bool
-	NeedsGoChecks bool
-	ChangedPkgs   []string
+	NeedsArch       bool
+	NeedsGoChecks   bool
+	NeedsMocksCheck bool
+	ChangedPkgs     []string
 }
 
 // NewCmd returns the `ci stop-hook` Cobra subcommand.
@@ -68,12 +72,14 @@ func Run(in Input) Output {
 	}
 
 	plan := PlanChecks(changed)
-	if !plan.NeedsArch && !plan.NeedsGoChecks && len(plan.ChangedPkgs) == 0 {
-		return Output{}
+	var failures []string
+	if plan.NeedsArch || plan.NeedsGoChecks || len(plan.ChangedPkgs) > 0 {
+		failures = runPlannedChecks(root, plan)
 	}
-
-	failures := runPlannedChecks(root, plan)
 	if len(failures) == 0 {
+		if reason := nominateReviewIfNeeded(root, changed); reason != "" {
+			return Output{Decision: "continue", Reason: reason}
+		}
 		return Output{}
 	}
 
@@ -100,6 +106,9 @@ func PlanChecks(changedPaths []string) Plan {
 		}
 		if strings.HasSuffix(rel, ".go") || rel == "go.mod" || rel == ".golangci.yml" {
 			p.NeedsGoChecks = true
+		}
+		if rel == ".mockery.yml" || (strings.HasPrefix(rel, "internal/") && strings.HasSuffix(rel, ".go")) {
+			p.NeedsMocksCheck = true
 		}
 		if strings.HasSuffix(rel, ".go") {
 			dir := path.Dir(rel)
@@ -173,6 +182,11 @@ func runPlannedChecks(root string, plan Plan) []string {
 	if plan.NeedsGoChecks {
 		if msg := checkWire(root); msg != "" {
 			failures = append(failures, msg)
+		}
+		if plan.NeedsMocksCheck {
+			if err := codegen.CheckMocks(root); err != nil {
+				failures = append(failures, fmt.Sprintf("=== mocks check ===\n%v", err))
+			}
 		}
 		if msg := runCmd(root, "golangci-lint run ./...", "golangci-lint", "run", "./..."); msg != "" {
 			failures = append(failures, msg)
@@ -253,4 +267,101 @@ func runCmd(root, label, bin string, args ...string) string {
 		return fmt.Sprintf("=== %s (%v) ===\n%s", label, err, strings.TrimSpace(out.String()))
 	}
 	return ""
+}
+
+const largeDiffLineThreshold = 100
+
+// ReviewTriggers returns the reasons an editorial review should be nominated for the given changes.
+func ReviewTriggers(changed []string, diffText string) []string {
+	var triggers []string
+	for _, rel := range changed {
+		rel = filepath.ToSlash(strings.TrimSpace(rel))
+		if rel == ".golangci.yml" || rel == "docs/arch.yaml" ||
+			strings.HasPrefix(rel, "internal/tools/ci/") || strings.HasPrefix(rel, ".agents/") {
+			triggers = append(triggers, "harness/policy files changed")
+			break
+		}
+	}
+
+	hasOverride := false
+	addedNonGenLines := 0
+	inGenFile := false
+	for line := range strings.SplitSeq(diffText, "\n") {
+		if pathPart, ok := strings.CutPrefix(line, "+++ b/"); ok {
+			inGenFile = isGeneratedDiffPath(strings.TrimSpace(pathPart))
+			continue
+		}
+		if strings.HasPrefix(line, "+++ ") || !strings.HasPrefix(line, "+") {
+			continue
+		}
+		if !inGenFile {
+			addedNonGenLines++
+			if strings.Contains(line, "//nolint") || strings.Contains(line, "+ci:ignore") {
+				hasOverride = true
+			}
+		}
+	}
+	if hasOverride {
+		triggers = append(triggers, "new override directive")
+	}
+	if addedNonGenLines > largeDiffLineThreshold {
+		triggers = append(triggers, fmt.Sprintf("large diff (%d non-generated added lines)", addedNonGenLines))
+	}
+	return triggers
+}
+
+func isGeneratedDiffPath(rel string) bool {
+	base := path.Base(rel)
+	return base == "mockery_mocks_test.go" || base == "wire_gen.go" ||
+		strings.HasSuffix(rel, ".svg") || strings.HasSuffix(rel, ".d2")
+}
+
+func nominateReviewIfNeeded(root string, changed []string) string {
+	diffText := gitDiffText(root)
+	triggers := ReviewTriggers(changed, diffText)
+	if len(triggers) == 0 {
+		return ""
+	}
+
+	sum := sha256.Sum256([]byte(strings.Join(changed, "\n") + "\n" + diffText))
+	hash := hex.EncodeToString(sum[:])
+	stampPath := filepath.Join(root, ".private", "stophook-reviewed.sha")
+	if prev, err := os.ReadFile(stampPath); err == nil && strings.TrimSpace(string(prev)) == hash {
+		return ""
+	}
+	if err := os.MkdirAll(filepath.Dir(stampPath), 0755); err == nil {
+		_ = os.WriteFile(stampPath, []byte(hash+"\n"), 0644) //nolint:errcheck // best-effort review stamp
+	}
+
+	return fmt.Sprintf(
+		"All deterministic checks passed. Editorial review nominated (%s).\n\n"+
+			"Run a fresh-context review of `git diff` against docs/review-rubric.md (or review it directly), "+
+			"delete any unnecessary code/helpers, audit any overrides, and then finish.",
+		strings.Join(triggers, ", "),
+	)
+}
+
+func gitDiffText(root string) string {
+	var b strings.Builder
+	if out, err := exec.Command("git", "-C", root, "diff", "HEAD").Output(); err == nil {
+		b.Write(out)
+	}
+	// Include untracked non-generated Go files so new files count toward diff thresholds.
+	if out, err := exec.Command("git", "-C", root, "ls-files", "--others", "--exclude-standard").Output(); err == nil {
+		for line := range strings.SplitSeq(strings.TrimSpace(string(out)), "\n") {
+			rel := filepath.ToSlash(strings.TrimSpace(line))
+			if rel == "" || !strings.HasSuffix(rel, ".go") || isGeneratedDiffPath(rel) {
+				continue
+			}
+			data, readErr := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel)))
+			if readErr != nil {
+				continue
+			}
+			fmt.Fprintf(&b, "\n+++ b/%s\n", rel)
+			for srcLine := range strings.SplitSeq(string(data), "\n") {
+				b.WriteString("+" + srcLine + "\n")
+			}
+		}
+	}
+	return b.String()
 }

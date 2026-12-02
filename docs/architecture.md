@@ -33,7 +33,7 @@ The repository defines three runnable `package main` binaries (no separate datas
 | :--- | :--- | :--- | :--- |
 | **`app` CLI** | `cmd/app` | Primary user-facing CLI (`calc`, `history`, `update`, `version`). Wired via Google Wire (`cmd/app/wire.go`). | Entrypoint import graph across `cmd/app`, `internal/usecases/app`, `internal/entities`, reachable adaptors, and `internal/dependencies` |
 | **`worker` CLI** | `cmd/worker` | Minimal standalone batch CLI (`--task`, `--count`, `--version`) demonstrating multi-binary cross-compilation and isolated system testing. | Entrypoint import graph across `cmd/worker` and `internal/entities` |
-| **`ci` Orchestrator** | `internal/tools/ci` | Vendor-neutral CI/dev CLI (`arch`, `plan`, `affected`, `test-affected`, `build`, `post-build-test`, `check-api`, `doctor`, `wire`, `wire-check`, `clean-generated`, `pre-commit`, `stop-hook`). | `internal/tools/ci/...` and `internal/dependencies` |
+| **`ci` Orchestrator** | `internal/tools/ci` | Vendor-neutral CI/dev CLI (`arch`, `plan`, `affected`, `test-affected`, `build`, `post-build-test`, `check-api`, `doctor`, `wire`, `wire-check`, `clean-generated`, `mocks-check`, `pre-commit`, `stop-hook`). | `internal/tools/ci/...` and `internal/dependencies` |
 
 ![C4 Level 2: Containers](diagrams/c4-containers.svg)
 

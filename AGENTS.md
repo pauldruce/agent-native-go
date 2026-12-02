@@ -19,6 +19,7 @@ Do not guess package layouts or maintain static L3/L4 tables—query C4 docs for
 - Machine-readable C4 & doc-policy manifest: [`docs/arch.yaml`](docs/arch.yaml)
 - Committed D2 sources (read these rather than `*.svg`): [`docs/diagrams/c4-context.d2`](docs/diagrams/c4-context.d2), [`docs/diagrams/c4-containers.d2`](docs/diagrams/c4-containers.d2)
 - Local environment & cache details: [`docs/local-environment.md`](docs/local-environment.md)
+- Review rubric & harness ADR: [`docs/review-rubric.md`](docs/review-rubric.md), [`docs/adr-agent-harness-guards.md`](docs/adr-agent-harness-guards.md)
 
 ## Build, Test & Verification Commands
 
@@ -38,6 +39,7 @@ Do not guess package layouts or maintain static L3/L4 tables—query C4 docs for
 | Run post-build system tests | `mise run ci:post-build-test` | `go run ./internal/tools/ci post-build-test` |
 | Diagnose external CLIs | `mise run doctor` | `go run ./internal/tools/ci doctor` |
 | Regenerate mocks | `mise run mocks:generate` | `go run ./internal/tools/ci clean-generated --mocks && go tool github.com/vektra/mockery/v3` |
+| Check mock freshness | `mise run mocks:check` | `go run ./internal/tools/ci mocks-check` |
 | Install opt-in pre-commit hook | `mise run hooks:install` | `git config core.hooksPath .githooks` |
 
 ## Agent Rules
@@ -54,4 +56,5 @@ Do not guess package layouts or maintain static L3/L4 tables—query C4 docs for
 - **No silent error drops**: Never silence errors with `_ = ...` without a justified `//nolint:errcheck // reason` comment; CI tooling must fail closed.
 - **Isolated tests**: Use `t.TempDir()` for filesystem and git tests; never write to or mutate the live working tree.
 - **Test with generated mocks**: When a package has generated mocks, test orchestration and error paths against them rather than writing pass-through wrapper tests.
+- **Never hand-edit generated files**: Regenerate mocks with `mise run mocks:generate` and Wire DI with `mise run wire`; verify with `mise run mocks:check` and `mise run wire:check`.
 - **Small cohesive files**: Keep non-generated `.go` files `<= 600` lines; split cohesive concerns into sibling files in the same package.

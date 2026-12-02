@@ -17,6 +17,7 @@ func TestPlanChecks(t *testing.T) {
 		p := stophook.PlanChecks(nil)
 		assert.False(t, p.NeedsArch)
 		assert.False(t, p.NeedsGoChecks)
+		assert.False(t, p.NeedsMocksCheck)
 		assert.Empty(t, p.ChangedPkgs)
 	})
 
@@ -24,7 +25,15 @@ func TestPlanChecks(t *testing.T) {
 		p := stophook.PlanChecks([]string{"docs/architecture.md", "README.md"})
 		assert.True(t, p.NeedsArch)
 		assert.False(t, p.NeedsGoChecks)
+		assert.False(t, p.NeedsMocksCheck)
 		assert.Empty(t, p.ChangedPkgs)
+	})
+
+	t.Run("cmd go file skips mocks check", func(t *testing.T) {
+		p := stophook.PlanChecks([]string{"cmd/worker/main.go"})
+		assert.True(t, p.NeedsArch)
+		assert.True(t, p.NeedsGoChecks)
+		assert.False(t, p.NeedsMocksCheck)
 	})
 
 	t.Run("go files with exclusions", func(t *testing.T) {
@@ -35,8 +44,30 @@ func TestPlanChecks(t *testing.T) {
 		})
 		assert.True(t, p.NeedsArch)
 		assert.True(t, p.NeedsGoChecks)
+		assert.True(t, p.NeedsMocksCheck)
 		assert.Equal(t, []string{"./internal/adaptors/calculator/basic"}, p.ChangedPkgs)
 	})
+}
+
+func TestReviewTriggers(t *testing.T) {
+	assert.Empty(t, stophook.ReviewTriggers([]string{"cmd/worker/main.go"}, "+++ b/cmd/worker/main.go\n+var x = 1\n"))
+	assert.Contains(t, stophook.ReviewTriggers([]string{"cmd/worker/main.go"}, "+++ b/cmd/worker/main.go\n+_ = f() //nolint:errcheck // ok\n"), "new override directive")
+	assert.Contains(t, stophook.ReviewTriggers([]string{"internal/entities/big.go"}, "+++ b/internal/entities/big.go\n+// +ci:ignore FILE_SIZE // table\n"), "new override directive")
+	assert.Contains(t, stophook.ReviewTriggers([]string{"internal/tools/ci/arch/check.go"}, ""), "harness/policy files changed")
+
+	var bigGen strings.Builder
+	bigGen.WriteString("+++ b/internal/usecases/app/mockery_mocks_test.go\n")
+	for range 120 {
+		bigGen.WriteString("+func mockLine() {}\n")
+	}
+	assert.Empty(t, stophook.ReviewTriggers([]string{"internal/usecases/app/mockery_mocks_test.go"}, bigGen.String()))
+
+	var bigReal strings.Builder
+	bigReal.WriteString("+++ b/internal/usecases/app/new.go\n")
+	for range 105 {
+		bigReal.WriteString("+var _ = 1\n")
+	}
+	assert.Contains(t, stophook.ReviewTriggers([]string{"internal/usecases/app/new.go"}, bigReal.String()), "large diff (105 non-generated added lines)")
 }
 
 func TestRun_FastExits(t *testing.T) {

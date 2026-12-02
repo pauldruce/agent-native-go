@@ -43,6 +43,7 @@ Custom logic requiring AST analysis or CI coordination is handled here.`,
 		depsinject.NewWireCmd(),
 		depsinject.NewWireCheckCmd(),
 		codegen.NewCleanCmd(),
+		codegen.NewMocksCheckCmd(),
 		precommit.NewCmd(),
 		stophook.NewCmd(),
 	)

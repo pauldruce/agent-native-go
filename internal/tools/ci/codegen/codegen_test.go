@@ -2,6 +2,7 @@ package codegen_test
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 
@@ -111,4 +112,61 @@ func TestCleanGenerated(t *testing.T) {
 		require.NoError(t, err)
 		assert.FileExists(t, filepath.Join(root, "internal/usecases/app/app_test.go"))
 	})
+}
+
+func TestCheckMocks(t *testing.T) {
+	repoRoot := findRepoRoot(t)
+	root := t.TempDir()
+	for _, name := range []string{"go.mod", "go.sum"} {
+		data, err := os.ReadFile(filepath.Join(repoRoot, name))
+		require.NoError(t, err)
+		require.NoError(t, os.WriteFile(filepath.Join(root, name), data, 0644))
+	}
+	require.NoError(t, os.WriteFile(filepath.Join(root, ".mockery.yml"), []byte(`all: true
+filename: 'mockery_mocks_test.go'
+log-level: error
+pkgname: '{{.SrcPackageName}}_test'
+packages:
+  github.com/pauldruce/agent-native-go/internal:
+    config:
+      recursive: true
+      dir: '{{.InterfaceDir}}'
+`), 0644))
+	pkgDir := filepath.Join(root, "internal/svc")
+	require.NoError(t, os.MkdirAll(pkgDir, 0755))
+	require.NoError(t, os.WriteFile(filepath.Join(pkgDir, "svc.go"), []byte("package svc\n\ntype Runner interface {\n\tRun(x int) error\n}\n"), 0644))
+
+	cmd := exec.Command("go", "tool", "github.com/vektra/mockery/v3")
+	cmd.Dir = root
+	out, err := cmd.CombinedOutput()
+	require.NoError(t, err, "mockery failed: %s", string(out))
+	require.NoError(t, codegen.CheckMocks(root))
+
+	mockPath := filepath.Join(pkgDir, "mockery_mocks_test.go")
+	orig, err := os.ReadFile(mockPath)
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(mockPath, append(orig, []byte("\n// hand-edited\n")...), 0644))
+
+	err = codegen.CheckMocks(root)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "stale or hand-edited")
+
+	require.NoError(t, os.WriteFile(filepath.Join(root, ".mockery.yml"), []byte("all: true\n"), 0644))
+	err = codegen.CheckMocks(root)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "does not contain {{.InterfaceDir}}")
+}
+
+func findRepoRoot(t *testing.T) string {
+	t.Helper()
+	dir, err := os.Getwd()
+	require.NoError(t, err)
+	for {
+		if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil {
+			return dir
+		}
+		parent := filepath.Dir(dir)
+		require.NotEqual(t, dir, parent, "go.mod not found")
+		dir = parent
+	}
 }

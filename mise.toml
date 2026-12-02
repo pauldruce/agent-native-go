@@ -37,7 +37,7 @@ run = "go run ./internal/tools/ci post-build-test"
 alias = "ci:release"
 description = "Nightly/Release: Execute full 3-stage pipeline testing ALL packages across the repository"
 env = { CI_RUN_ALL = "true" }
-depends = ["arch:check", "wire:check", "check:deadcode", "ci:pre-build-test", "ci:build", "ci:post-build-test"]
+depends = ["arch:check", "wire:check", "mocks:check", "check:deadcode", "ci:pre-build-test", "ci:build", "ci:post-build-test"]
 
 # -----------------------------------------------------------------------------
 # Testing Tasks
@@ -114,6 +114,10 @@ run = "git config core.hooksPath .githooks"
 [tasks."mocks:generate"]
 description = "Clean and regenerate co-located mockery_mocks_test.go files"
 run = "go run ./internal/tools/ci clean-generated --mocks && go tool github.com/vektra/mockery/v3"
+
+[tasks."mocks:check"]
+description = "Verify generated mockery_mocks_test.go files match .mockery.yml without hand edits"
+run = "go run ./internal/tools/ci mocks-check"
 
 [tasks."clean:generated"]
 description = "Safely remove header-verified generated Go files (mocks and wire)"

@@ -55,7 +55,7 @@ func Check(root, manifestRel string) (*CheckReport, error) {
 
 	miseCfg, miseErr := checkToolchainConfig(root, add)
 	checkDocPolicy(root, m, add)
-	checkFileSizes(root, add)
+	ignoredMissingTests := checkFileHygiene(root, add)
 
 	if m == nil {
 		return rep, nil
@@ -95,6 +95,7 @@ func Check(root, manifestRel string) (*CheckReport, error) {
 	checkDiagramsStale(root, manifestRel, m, miseCfg, miseErr, add)
 	checkSystemTestDirectives(modInfo.ModulePath, m, unfilteredPkgs, add)
 	checkUnreachableAdaptors(manifestRel, m, modInfo.ModulePath, targetPkgs, byRel, containerReach, add)
+	checkPackageTests(byRel, ignoredMissingTests, add)
 
 	return rep, nil
 }
@@ -549,48 +550,5 @@ func checkSystemTestDirectives(modPath string, m *Manifest, unfilteredPkgs []sha
 				add("SYSTEM_TEST_DIRECTIVE", stPat, fmt.Sprintf("system_tests %q for container %q lacks a Go file declaring both `+ci:depends_on %s` and `+ci:artifact %s` (or `dist/%s`)", stPat, c.ID, expectedDep, binName, binName), fmt.Sprintf("Add `// +ci:depends_on %s` and `// +ci:artifact dist/%s` to a Go test file in %s.", expectedDep, binName, stPat))
 			}
 		}
-	}
-}
-
-func checkFileSizes(root string, add func(code, subject, msg, hint string)) {
-	if err := filepath.WalkDir(root, func(path string, d os.DirEntry, walkErr error) error {
-		if walkErr != nil {
-			return walkErr
-		}
-		if d.IsDir() {
-			name := d.Name()
-			if path != root && (strings.HasPrefix(name, ".") || name == "vendor" || name == "dist") {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if !strings.HasSuffix(d.Name(), ".go") {
-			return nil
-		}
-		data, err := os.ReadFile(path)
-		if err != nil {
-			return err
-		}
-		content := string(data)
-		for i, line := range strings.SplitN(content, "\n", 6) {
-			if i < 5 && strings.Contains(line, "// Code generated ") {
-				return nil
-			}
-		}
-		lines := strings.Count(content, "\n")
-		if len(content) > 0 && content[len(content)-1] != '\n' {
-			lines++
-		}
-		if lines > maxGoFileLines {
-			rel, relErr := filepath.Rel(root, path)
-			if relErr != nil {
-				return relErr
-			}
-			rel = filepath.ToSlash(rel)
-			add("FILE_SIZE", rel, fmt.Sprintf("Go file %s has %d lines (max %d)", rel, lines, maxGoFileLines), "Split cohesive responsibilities into sibling files in the same package (keep non-generated .go files <= 600 lines).")
-		}
-		return nil
-	}); err != nil {
-		add("FILE_SIZE", ".", fmt.Sprintf("cannot walk repository %s: %v", root, err), "Ensure repository directories and Go files are readable.")
 	}
 }
