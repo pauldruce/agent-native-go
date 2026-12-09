@@ -1,12 +1,29 @@
 package app
 
 import (
+	"encoding/json"
+	"flag"
 	"fmt"
+	"io"
 	"strconv"
 	"strings"
 
 	"github.com/pauldruce/agent-native-go/internal/entities"
 )
+
+type calcOutputFormat string
+
+const (
+	outputText calcOutputFormat = "text"
+	outputRaw  calcOutputFormat = "raw"
+	outputJSON calcOutputFormat = "json"
+)
+
+type calcJSONResult struct {
+	Mode      entities.CalcMode `json:"mode"`
+	Operation string            `json:"operation"`
+	Result    string            `json:"result"`
+}
 
 type Calculator interface {
 	Calculate(mode entities.CalcMode, opOrExpr string, operands ...int) (string, error)
@@ -77,63 +94,67 @@ func (a *App) Run(args []string) error {
 }
 
 func (a *App) runCalc(args []string) error {
-	if len(args) < 2 {
-		return fmt.Errorf("usage: calc <basic|scientific|matlab|vibe> <args...> or calc <add|mul> <a> <b>")
+	format, rest, err := parseCalcFlags(args[1:])
+	if err != nil {
+		return err
+	}
+	if len(rest) == 0 {
+		return fmt.Errorf("usage: calc [--output|-o <text|raw|json>] <basic|scientific|matlab|vibe> <args...> or calc <add|mul|div> <a> <b>")
 	}
 
-	firstArg := args[1]
+	firstArg := rest[0]
 	var mode entities.CalcMode
 	var opOrExpr string
 	var operands []int
 
 	switch firstArg {
 	case "basic":
-		if len(args) < 5 {
+		if len(rest) < 4 {
 			return fmt.Errorf("usage: calc basic <add|mul|div> <a> <b>")
 		}
-		valA, valB, err := parseTwoInts(args[3:5])
+		valA, valB, err := parseTwoInts(rest[2:4])
 		if err != nil {
 			return err
 		}
 		mode = entities.ModeBasic
-		opOrExpr = args[2]
+		opOrExpr = rest[1]
 		operands = []int{valA, valB}
 
 	case "scientific":
-		if len(args) < 5 {
+		if len(rest) < 4 {
 			return fmt.Errorf("usage: calc scientific <pow> <a> <b>")
 		}
-		valA, valB, err := parseTwoInts(args[3:5])
+		valA, valB, err := parseTwoInts(rest[2:4])
 		if err != nil {
 			return err
 		}
 		mode = entities.ModeScientific
-		opOrExpr = args[2]
+		opOrExpr = rest[1]
 		operands = []int{valA, valB}
 
 	case "matlab":
-		if len(args) < 3 {
+		if len(rest) < 2 {
 			return fmt.Errorf("usage: calc matlab \"<expression>\"")
 		}
 		mode = entities.ModeMatlab
-		opOrExpr = strings.Join(args[2:], " ")
+		opOrExpr = strings.Join(rest[1:], " ")
 
 	case "vibe":
-		if len(args) < 3 {
+		if len(rest) < 2 {
 			return fmt.Errorf("usage: calc vibe \"<prompt>\" or calc vibe <claude|agy> \"<prompt>\"")
 		}
 		mode = entities.ModeVibe
-		if len(args) >= 4 && (strings.EqualFold(args[2], "claude") || strings.EqualFold(args[2], "agy")) {
-			opOrExpr = fmt.Sprintf("%s: %s", strings.ToLower(args[2]), strings.Join(args[3:], " "))
+		if len(rest) >= 3 && (strings.EqualFold(rest[1], "claude") || strings.EqualFold(rest[1], "agy")) {
+			opOrExpr = fmt.Sprintf("%s: %s", strings.ToLower(rest[1]), strings.Join(rest[2:], " "))
 		} else {
-			opOrExpr = strings.Join(args[2:], " ")
+			opOrExpr = strings.Join(rest[1:], " ")
 		}
 
 	case "add", "mul", "div":
-		if len(args) < 4 {
+		if len(rest) < 3 {
 			return fmt.Errorf("usage: calc %s <a> <b>", firstArg)
 		}
-		valA, valB, err := parseTwoInts(args[2:4])
+		valA, valB, err := parseTwoInts(rest[1:3])
 		if err != nil {
 			return err
 		}
@@ -159,8 +180,52 @@ func (a *App) runCalc(args []string) error {
 		}
 	}
 
-	a.disp.ShowMessage(fmt.Sprintf("[Result] %s", resStr))
+	formatted, err := formatCalcOutput(format, mode, opOrExpr, resStr)
+	if err != nil {
+		return err
+	}
+	a.disp.ShowMessage(formatted)
 	return nil
+}
+
+func parseCalcFlags(args []string) (calcOutputFormat, []string, error) {
+	fs := flag.NewFlagSet("calc", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+
+	var out string
+	fs.StringVar(&out, "output", string(outputText), "output format: text, raw, json")
+	fs.StringVar(&out, "o", string(outputText), "output format (shorthand)")
+
+	if err := fs.Parse(args); err != nil {
+		return "", nil, fmt.Errorf("usage: calc [--output|-o <text|raw|json>] <basic|scientific|matlab|vibe> <args...>: %w", err)
+	}
+
+	format := calcOutputFormat(strings.ToLower(strings.TrimSpace(out)))
+	switch format {
+	case outputText, outputRaw, outputJSON:
+		return format, fs.Args(), nil
+	default:
+		return "", nil, fmt.Errorf("invalid output format %q: must be one of text, raw, json", out)
+	}
+}
+
+func formatCalcOutput(format calcOutputFormat, mode entities.CalcMode, opOrExpr, resStr string) (string, error) {
+	switch format {
+	case outputRaw:
+		return resStr, nil
+	case outputJSON:
+		payload, err := json.Marshal(calcJSONResult{
+			Mode:      mode,
+			Operation: opOrExpr,
+			Result:    resStr,
+		})
+		if err != nil {
+			return "", fmt.Errorf("failed to marshal JSON output: %w", err)
+		}
+		return string(payload), nil
+	default:
+		return fmt.Sprintf("[Result] %s", resStr), nil
+	}
 }
 
 func (a *App) runHistory() error {

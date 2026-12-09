@@ -1,6 +1,7 @@
 package app_test
 
 import (
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -229,5 +230,108 @@ func TestApp_UpdateFailure_WithMocks(t *testing.T) {
 	err := application.Run([]string{"update", "staging-dir", "target-dir", "2.0.0"})
 	if err == nil || err.Error() != "signature verification failed" {
 		t.Fatalf("expected signature verification failed error, got: %v", err)
+	}
+}
+
+// +ci:spec CALC-007
+func TestApp_CalcOutputFormats_WithMocks(t *testing.T) {
+	t.Run("explicit text format", func(t *testing.T) {
+		calc := NewMockCalculator(t)
+		disp := NewMockDisplayer(t)
+		hist := NewMockHistoryStore(t)
+
+		calc.EXPECT().Calculate(entities.ModeBasic, "add", []int{10, 25}).Return("35", nil).Once()
+		hist.EXPECT().Save(entities.Record{Operation: "[basic] add", Result: 35}).Return(nil).Once()
+		disp.EXPECT().ShowMessage("[Result] 35").Once()
+
+		application := app.NewApp(calc, nil, disp, hist, "1.0.0")
+		if err := application.Run([]string{"calc", "--output", "text", "add", "10", "25"}); err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+	})
+
+	t.Run("raw format shorthand with negative operand", func(t *testing.T) {
+		calc := NewMockCalculator(t)
+		disp := NewMockDisplayer(t)
+		hist := NewMockHistoryStore(t)
+
+		calc.EXPECT().Calculate(entities.ModeBasic, "add", []int{-5, 10}).Return("5", nil).Once()
+		hist.EXPECT().Save(entities.Record{Operation: "[basic] add", Result: 5}).Return(nil).Once()
+		disp.EXPECT().ShowMessage("5").Once()
+
+		application := app.NewApp(calc, nil, disp, hist, "1.0.0")
+		if err := application.Run([]string{"calc", "-o", "raw", "add", "-5", "10"}); err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+	})
+
+	t.Run("json format with multi-line non-integer vibe response", func(t *testing.T) {
+		calc := NewMockCalculator(t)
+		disp := NewMockDisplayer(t)
+		hist := NewMockHistoryStore(t)
+
+		prompt := "explain --output json for \"2+2\""
+		resText := "line 1\n\"four\""
+		calc.EXPECT().Calculate(entities.ModeVibe, prompt).Return(resText, nil).Once()
+
+		var captured string
+		disp.EXPECT().ShowMessage(func() string {
+			b, err := json.Marshal(struct {
+				Mode      entities.CalcMode `json:"mode"`
+				Operation string            `json:"operation"`
+				Result    string            `json:"result"`
+			}{
+				Mode:      entities.ModeVibe,
+				Operation: prompt,
+				Result:    resText,
+			})
+			if err != nil {
+				t.Fatalf("marshal expected json: %v", err)
+			}
+			captured = string(b)
+			return captured
+		}()).Once()
+
+		application := app.NewApp(calc, nil, disp, hist, "1.0.0")
+		if err := application.Run([]string{"calc", "--output=json", "vibe", prompt}); err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+	})
+
+	t.Run("backend error emits no stdout message", func(t *testing.T) {
+		calc := NewMockCalculator(t)
+		disp := NewMockDisplayer(t)
+		calc.EXPECT().Calculate(entities.ModeBasic, "div", []int{10, 0}).Return("", errors.New("division by zero")).Once()
+
+		application := app.NewApp(calc, nil, disp, nil, "1.0.0")
+		err := application.Run([]string{"calc", "-o", "json", "div", "10", "0"})
+		if err == nil || err.Error() != "division by zero" {
+			t.Fatalf("expected division by zero error, got: %v", err)
+		}
+	})
+}
+
+func TestApp_CalcOutputFlagErrors(t *testing.T) {
+	cases := []struct {
+		name    string
+		args    []string
+		wantErr string
+	}{
+		{"invalid output format", []string{"calc", "--output", "xml", "add", "1", "2"}, "invalid output format"},
+		{"invalid shorthand format", []string{"calc", "-o", "yaml", "add", "1", "2"}, "invalid output format"},
+		{"unknown flag", []string{"calc", "--output-file", "/tmp/out.txt", "add", "1", "2"}, "usage: calc"},
+		{"missing mode after valid flag", []string{"calc", "-o", "json"}, "usage: calc"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			calc := NewMockCalculator(t)
+			disp := NewMockDisplayer(t)
+			application := app.NewApp(calc, nil, disp, nil, "1.0.0")
+			err := application.Run(tc.args)
+			if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+				t.Fatalf("Run(%v) = %v; want error containing %q", tc.args, err, tc.wantErr)
+			}
+		})
 	}
 }
