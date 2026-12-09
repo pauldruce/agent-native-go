@@ -85,6 +85,32 @@ func TestGitHubActionsCIGateContracts(t *testing.T) {
 
 	require.NoError(t, evalGate("success", "true", "false", "[]", "skipped", "skipped", "skipped"), "clean doc-only PR must pass ci-gate")
 	require.NoError(t, evalGate("success", "true", "true", `["pre-build-linux","build-binaries","post-build-linux"]`, "success", "success", "success"), "all required checks passing must pass ci-gate")
+
+	// post-build-* jobs depend on build-binaries, whose upstream pre-build-* jobs may be skipped.
+	// Without an explicit status check function (!cancelled() or always()), GitHub Actions wraps
+	// job-level `if:` in an implicit success() that evaluates to false whenever any transitive
+	// ancestor was skipped. With a status check function, they must also explicitly require
+	// needs.build-binaries.result == 'success'.
+	ghaDoc := string(ghaBytes)
+	for _, tc := range []struct {
+		job    string
+		output string
+	}{
+		{job: "post-build-linux", output: "needs.plan.outputs.post_build_linux == 'true'"},
+		{job: "post-build-darwin", output: "needs.plan.outputs.post_build_darwin == 'true'"},
+		{job: "post-build-windows", output: "needs.plan.outputs.post_build_windows == 'true'"},
+	} {
+		jobBlock := extractYAMLJobBlock(ghaDoc, tc.job, 2)
+		require.NotEmpty(t, jobBlock, "%s job block missing from .github/workflows/ci.yml", tc.job)
+		assert.True(t,
+			strings.Contains(jobBlock, "!cancelled()") || strings.Contains(jobBlock, "always()"),
+			"%s must include !cancelled() or always() so skipped pre-build-* ancestors do not skip it", tc.job,
+		)
+		assert.Contains(t, jobBlock, "needs.plan.result == 'success'", "%s must require plan success", tc.job)
+		assert.Contains(t, jobBlock, "needs.build-binaries.result == 'success'", "%s must explicitly require build-binaries success", tc.job)
+		assert.Contains(t, jobBlock, "needs.plan.outputs.arch_ok == 'true'", "%s must require arch_ok == 'true'", tc.job)
+		assert.Contains(t, jobBlock, tc.output, "%s must check its planner output flag", tc.job)
+	}
 }
 
 func TestGitLabCIGateAndDownstreamGuards(t *testing.T) {
@@ -168,6 +194,9 @@ func TestTeamCitySettingsContracts(t *testing.T) {
 	if _, err := exec.LookPath("jq"); err != nil {
 		t.Skip("jq not installed; skipping SmartGatekeeper shell evaluation")
 	}
+	if _, err := exec.LookPath("bash"); err != nil {
+		t.Skip("bash not installed; skipping SmartGatekeeper shell evaluation")
+	}
 
 	runGateWithServer := func(planContent *string, serverURL string) (string, error) {
 		tmp := t.TempDir()
@@ -211,7 +240,7 @@ esac
 		script = strings.ReplaceAll(script, "%teamcity.auth.password%", "p")
 		script = strings.ReplaceAll(script, "%build.vcs.number%", "abc123")
 		script = strings.ReplaceAll(script, "%teamcity.build.branch%", "main")
-		cmd := exec.Command("sh", "-c", script)
+		cmd := exec.Command("bash", "-c", script)
 		cmd.Dir = tmp
 		pathVal := binDir + ":" + os.Getenv("PATH")
 		cmd.Env = append(os.Environ(), "PATH="+pathVal, "GATE_POLL_INTERVAL=0", "GATE_POLL_ATTEMPTS=5")
