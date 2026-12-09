@@ -186,7 +186,7 @@ func TestFindAffectedPackages_MultiCmdWireAndTools(t *testing.T) {
 			pkgs, err := affected.FindAffectedPackagesFromFiles([]string{f})
 			require.NoError(t, err)
 			assert.Contains(t, pkgs, "github.com/pauldruce/agent-native-go/cmd/app")
-			assert.Contains(t, pkgs, "github.com/pauldruce/agent-native-go/tests/system")
+			assert.Contains(t, pkgs, "github.com/pauldruce/agent-native-go/tests/system/app")
 			assert.NotContains(t, pkgs, "github.com/pauldruce/agent-native-go/cmd/worker")
 		}
 	})
@@ -206,7 +206,7 @@ func TestFindAffectedPackages_MultiCmdWireAndTools(t *testing.T) {
 	})
 }
 
-func TestNewTestCmd_DirtyLayoutAgnosticWorkspaceFailsOnCI(t *testing.T) {
+func TestNewCmd_Test_DirtyLayoutAgnosticWorkspaceFailsOnCI(t *testing.T) {
 	tmp := t.TempDir()
 	runGit(t, tmp, "init", "-b", "main")
 	runGit(t, tmp, "config", "user.name", "Test")
@@ -226,8 +226,9 @@ func TestNewTestCmd_DirtyLayoutAgnosticWorkspaceFailsOnCI(t *testing.T) {
 	t.Setenv("CI", "true")
 	t.Chdir(tmp)
 
-	cmd := affected.NewTestCmd()
-	cmd.SetArgs(nil)
+	cmd := affected.NewCmd()
+	cmd.PersistentFlags().String("base-ref", "", "")
+	cmd.SetArgs([]string{"test"})
 	err := cmd.Execute()
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "uncommitted changes detected on CI runner")

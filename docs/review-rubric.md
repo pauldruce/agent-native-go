@@ -25,4 +25,6 @@ Review `git diff` without author sunk-cost bias and ask five questions:
 2. **Fail-closed edge cases**: Does any string rewrite, fallback, or skip silently succeed when an assumption breaks (e.g., missing template placeholder or unreadable file)?
 3. **Cohesion over metric gaming**: Was any code split awkwardly or parked in an unrelated file just to satisfy `FILE_SIZE` or `funlen`? If so, either restore cohesion or use an explicit `// +ci:ignore` with a clear reason.
 4. **Override audit**: Is every newly added `//nolint:` or `// +ci:ignore` genuinely warranted, or is it hiding a bug?
-5. **Test isolation & signal**: Do new tests avoid touching live repo state, and do they assert real behavior/error paths rather than pass-throughs?
+5. **Test isolation & signal**: Do new tests avoid touching live repo state, assert real behavior/error paths rather than pass-throughs, and prefer `testify` (`assert`/`require`) in new files?
+6. **Sibling-directory pattern alignment**: Before extending an existing package or test folder, did you inspect the parent directory to match the established layout (e.g., 1 package per `ci` subcommand, `tests/system/<binary>/`)?
+7. **No "invisible copies" (helper reuse)**: Does the diff re-implement logic that already exists elsewhere in the repo (e.g., wire checks, file classifiers, AST walkers) instead of calling the shared helper?

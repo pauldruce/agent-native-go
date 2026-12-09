@@ -27,6 +27,8 @@ affected_packages.txt
 # Go cache / vendor / project-local scratch
 vendor/
 .private/
+docs/models/out/
+docs/models/*.json
 
 # OS files
 .DS_Store

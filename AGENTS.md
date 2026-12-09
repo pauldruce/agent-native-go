@@ -9,6 +9,7 @@ Do not guess package layouts or maintain static L3/L4 tables—query C4 docs for
 | Goal | Command |
 | :--- | :--- |
 | C4 L1/L2 overview + derived package counts | `mise run arch:map` (add `-- --json` for JSON) |
+| Living specs, linked `+ci:spec` tests & active EPs | `mise run spec:map` (add `-- --json` for JSON) |
 | Inspect a container, external system, or Go package | `mise run arch:inspect -- <app\|worker\|ci\|matlab\|claude\|pkg-path>` (lists both `files:` and `tests:`) |
 | Regenerate committed D2 C4 sources & SVGs from `docs/arch.yaml` | `mise run arch:render` |
 | Verify manifest, doc anchors/naming, SVG freshness, reachability & toolchain | `mise run arch:check` |
@@ -19,7 +20,7 @@ Do not guess package layouts or maintain static L3/L4 tables—query C4 docs for
 - Machine-readable C4 & doc-policy manifest: [`docs/arch.yaml`](docs/arch.yaml)
 - Committed D2 sources (read these rather than `*.svg`): [`docs/diagrams/c4-context.d2`](docs/diagrams/c4-context.d2), [`docs/diagrams/c4-containers.d2`](docs/diagrams/c4-containers.d2)
 - Local environment & cache details: [`docs/local-environment.md`](docs/local-environment.md)
-- Review rubric & harness ADR: [`docs/review-rubric.md`](docs/review-rubric.md), [`docs/adr-agent-harness-guards.md`](docs/adr-agent-harness-guards.md)
+- Review rubric & harness ADR: [`docs/review-rubric.md`](docs/review-rubric.md), [`docs/adr-agent-harness-guards.md`](docs/adr-agent-harness-guards.md), [`docs/adr-spec-lifecycle-proof.md`](docs/adr-spec-lifecycle-proof.md)
 
 ## Build, Test & Verification Commands
 
@@ -30,16 +31,16 @@ Do not guess package layouts or maintain static L3/L4 tables—query C4 docs for
 | Check architecture & doc drift | `mise run arch:check` | `go run ./internal/tools/ci arch check` |
 | Check `pkg/` API breaks | `mise run check:api` | `go run ./internal/tools/ci check-api` |
 | Check unreachable functions | `mise run check:deadcode` | `go tool deadcode -test ./...` |
-| Check Wire DI freshness | `mise run wire:check` | `go run ./internal/tools/ci wire-check` |
+| Check Wire DI freshness | `mise run wire:check` | `go run ./internal/tools/ci wire check` |
 | Regenerate Wire DI | `mise run wire` | `go run ./internal/tools/ci wire` |
 | Compute CI execution plan | `mise run ci:plan` | `go run ./internal/tools/ci plan` |
-| Test affected packages | `mise run test` | `go run ./internal/tools/ci test-affected` |
+| Test affected packages | `mise run test` | `go run ./internal/tools/ci affected test` |
 | Run all tests (unit + system) | `mise run test:all` | `go test -v ./...` |
 | Cross-compile runtime binaries | `mise run ci:build` | `go run ./internal/tools/ci build` |
 | Run post-build system tests | `mise run ci:post-build-test` | `go run ./internal/tools/ci post-build-test` |
 | Diagnose external CLIs | `mise run doctor` | `go run ./internal/tools/ci doctor` |
-| Regenerate mocks | `mise run mocks:generate` | `go run ./internal/tools/ci clean-generated --mocks && go tool github.com/vektra/mockery/v3` |
-| Check mock freshness | `mise run mocks:check` | `go run ./internal/tools/ci mocks-check` |
+| Regenerate mocks | `mise run mocks:generate` | `go run ./internal/tools/ci codegen clean --mocks && go tool github.com/vektra/mockery/v3` |
+| Check mock freshness | `mise run mocks:check` | `go run ./internal/tools/ci codegen mocks-check` |
 | Install opt-in pre-commit hook | `mise run hooks:install` | `git config core.hooksPath .githooks` |
 
 ## Agent Rules

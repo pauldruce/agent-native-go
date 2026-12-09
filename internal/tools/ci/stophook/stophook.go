@@ -2,8 +2,6 @@ package stophook
 
 import (
 	"bytes"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -15,7 +13,8 @@ import (
 
 	"github.com/pauldruce/agent-native-go/internal/tools/ci/arch"
 	"github.com/pauldruce/agent-native-go/internal/tools/ci/codegen"
-	"github.com/pauldruce/agent-native-go/internal/tools/ci/shared"
+	"github.com/pauldruce/agent-native-go/internal/tools/ci/specs"
+	"github.com/pauldruce/agent-native-go/internal/tools/ci/wire"
 
 	"github.com/spf13/cobra"
 )
@@ -178,10 +177,13 @@ func runPlannedChecks(root string, plan Plan) []string {
 		if msg := checkArch(root); msg != "" {
 			failures = append(failures, msg)
 		}
+		if rep := specs.Check(root); !rep.OK {
+			failures = append(failures, "=== specs check ===\n"+strings.TrimSpace(specs.FormatReport(rep)))
+		}
 	}
 	if plan.NeedsGoChecks {
-		if msg := checkWire(root); msg != "" {
-			failures = append(failures, msg)
+		if err := wire.RunWireCheck(root); err != nil {
+			failures = append(failures, fmt.Sprintf("=== wire check ===\n%v", err))
 		}
 		if plan.NeedsMocksCheck {
 			if err := codegen.CheckMocks(root); err != nil {
@@ -224,25 +226,6 @@ func checkArch(root string) string {
 	return strings.TrimSpace(b.String())
 }
 
-func checkWire(root string) string {
-	pkgs, err := shared.DiscoverWirePackages(root)
-	if err != nil {
-		return fmt.Sprintf("=== wire check ===\n%v", err)
-	}
-	if len(pkgs) == 0 {
-		return ""
-	}
-	args := []string{"tool", "github.com/google/wire/cmd/wire", "diff"}
-	for _, p := range pkgs {
-		if p == "." {
-			args = append(args, ".")
-		} else {
-			args = append(args, "./"+p)
-		}
-	}
-	return runCmd(root, "wire diff", "go", args...)
-}
-
 func checkDeadcode(root string) string {
 	cmd := exec.Command("go", "tool", "deadcode", "-test", "./...")
 	cmd.Dir = root
@@ -274,12 +257,23 @@ const largeDiffLineThreshold = 100
 // ReviewTriggers returns the reasons an editorial review should be nominated for the given changes.
 func ReviewTriggers(changed []string, diffText string) []string {
 	var triggers []string
+	hasSpecTestChange := false
+	hasSpecDocChange := false
 	for _, rel := range changed {
 		rel = filepath.ToSlash(strings.TrimSpace(rel))
 		if rel == ".golangci.yml" || rel == "docs/arch.yaml" ||
 			strings.HasPrefix(rel, "internal/tools/ci/") || strings.HasPrefix(rel, ".agents/") {
 			triggers = append(triggers, "harness/policy files changed")
 			break
+		}
+	}
+	for _, rel := range changed {
+		rel = filepath.ToSlash(strings.TrimSpace(rel))
+		if strings.HasSuffix(rel, "_test.go") {
+			hasSpecTestChange = true
+		}
+		if strings.HasPrefix(rel, "docs/specs/") {
+			hasSpecDocChange = true
 		}
 	}
 
@@ -304,6 +298,9 @@ func ReviewTriggers(changed []string, diffText string) []string {
 	if hasOverride {
 		triggers = append(triggers, "new override directive")
 	}
+	if hasSpecTestChange && !hasSpecDocChange && strings.Contains(diffText, "+ci:spec") {
+		triggers = append(triggers, "spec-linked test changed without updating docs/specs/")
+	}
 	if addedNonGenLines > largeDiffLineThreshold {
 		triggers = append(triggers, fmt.Sprintf("large diff (%d non-generated added lines)", addedNonGenLines))
 	}
@@ -323,14 +320,13 @@ func nominateReviewIfNeeded(root string, changed []string) string {
 		return ""
 	}
 
-	sum := sha256.Sum256([]byte(strings.Join(changed, "\n") + "\n" + diffText))
-	hash := hex.EncodeToString(sum[:])
+	baseSHA := gitHeadSHA(root)
 	stampPath := filepath.Join(root, ".private", "stophook-reviewed.sha")
-	if prev, err := os.ReadFile(stampPath); err == nil && strings.TrimSpace(string(prev)) == hash {
+	if prev, err := os.ReadFile(stampPath); err == nil && strings.TrimSpace(string(prev)) == baseSHA {
 		return ""
 	}
 	if err := os.MkdirAll(filepath.Dir(stampPath), 0755); err == nil {
-		_ = os.WriteFile(stampPath, []byte(hash+"\n"), 0644) //nolint:errcheck // best-effort review stamp
+		_ = os.WriteFile(stampPath, []byte(baseSHA+"\n"), 0644) //nolint:errcheck // best-effort review stamp
 	}
 
 	return fmt.Sprintf(
@@ -339,6 +335,18 @@ func nominateReviewIfNeeded(root string, changed []string) string {
 			"delete any unnecessary code/helpers, audit any overrides, and then finish.",
 		strings.Join(triggers, ", "),
 	)
+}
+
+func gitHeadSHA(root string) string {
+	out, err := exec.Command("git", "-C", root, "rev-parse", "HEAD").Output()
+	if err != nil {
+		return "unborn"
+	}
+	sha := strings.TrimSpace(string(out))
+	if sha == "" {
+		return "unborn"
+	}
+	return sha
 }
 
 func gitDiffText(root string) string {

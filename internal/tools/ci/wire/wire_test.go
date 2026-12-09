@@ -1,13 +1,12 @@
-package main_test
+package wire_test
 
 import (
 	"os"
 	"path/filepath"
 	"testing"
 
-	"github.com/pauldruce/agent-native-go/internal/tools/ci/depsinject"
 	"github.com/pauldruce/agent-native-go/internal/tools/ci/shared"
-
+	"github.com/pauldruce/agent-native-go/internal/tools/ci/wire"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -47,19 +46,25 @@ func InitGreeting() Greeting {
 }
 
 func TestRunWireAndWireCheck_MW15(t *testing.T) {
+	cmd := wire.NewCmd()
+	assert.Equal(t, "wire", cmd.Use)
+	checkCmd, _, err := cmd.Find([]string{"check"})
+	require.NoError(t, err)
+	assert.Equal(t, "check", checkCmd.Use)
+
 	t.Run("NoWirePackagesExitsZero", func(t *testing.T) {
 		tmp := t.TempDir()
 		require.NoError(t, os.WriteFile(filepath.Join(tmp, "go.mod"), []byte("module example.com/nowire\n\ngo 1.26.0\n"), 0644))
-		require.NoError(t, depsinject.RunWire(tmp))
-		require.NoError(t, depsinject.RunWireCheck(tmp))
+		require.NoError(t, wire.RunWire(tmp))
+		require.NoError(t, wire.RunWireCheck(tmp))
 	})
 
 	t.Run("SyncedAndStaleWireGen", func(t *testing.T) {
 		tmp := setupWireFixture(t)
 
 		// Generate wire_gen.go cleanly.
-		require.NoError(t, depsinject.RunWire(tmp))
-		require.NoError(t, depsinject.RunWireCheck(tmp))
+		require.NoError(t, wire.RunWire(tmp))
+		require.NoError(t, wire.RunWireCheck(tmp))
 
 		// Mutate wire.go without regenerating wire_gen.go -> non-zero error with diff.
 		wirePath := filepath.Join(tmp, "cmd", "demo", "wire.go")
@@ -80,7 +85,7 @@ func InitGreeting() Greeting {
 `
 		require.NoError(t, os.WriteFile(wirePath, []byte(mutated), 0644))
 
-		err := depsinject.RunWireCheck(tmp)
+		err := wire.RunWireCheck(tmp)
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "diff")
 	})

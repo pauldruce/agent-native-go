@@ -30,6 +30,7 @@ func TestApp_Version(t *testing.T) {
 	}
 }
 
+// +ci:spec CALC-005 CALC-006
 func TestApp_CalcBasic_WithMocks(t *testing.T) {
 	calc := NewMockCalculator(t)
 	disp := NewMockDisplayer(t)

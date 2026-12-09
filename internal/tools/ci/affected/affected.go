@@ -66,78 +66,84 @@ and uses reverse transitive dependency analysis to list all affected packages.`,
 		},
 	}
 	cmd.Flags().BoolVarP(&runAll, "all", "a", false, "List all repository packages regardless of git diff")
+	cmd.AddCommand(newTestCmd())
 	return cmd
 }
 
-func NewTestCmd() *cobra.Command {
+func newTestCmd() *cobra.Command {
 	var runAll bool
 	cmd := &cobra.Command{
-		Use:     "test-affected",
-		Aliases: []string{"pre-build-test"},
-		Short:   "Run unit tests strictly on affected packages with CI reporting",
+		Use:   "test",
+		Short: "Run unit tests strictly on affected packages with CI reporting",
 		Long: `Identifies packages affected by changes relative to base git ref and runs
 unit tests only on those packages, exporting metrics and status messages to CI runners.`,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			fmt.Println("=== [Testing Affected Packages] ====")
-
-			if err := checkCleanWorkspace(); err != nil {
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			baseRefFlag, err := cmd.Flags().GetString("base-ref")
+			if err != nil {
 				return err
 			}
-
-			var affected []string
-			if shared.IsFullRun(runAll) {
-				fmt.Println("--> [Full Run Mode] Nightly/Release or --all detected; testing all packages...")
-				allPkgs, err := shared.LoadModulePackagesAST(shared.FindModuleRoot())
-				if err != nil {
-					return fmt.Errorf("failed to load module packages: %w", err)
-				}
-				for _, p := range allPkgs {
-					affected = append(affected, p.ImportPath)
-				}
-				sort.Strings(affected)
-			} else {
-				baseRefFlag, err := cmd.Flags().GetString("base-ref")
-				if err != nil {
-					return err
-				}
-				baseRef := shared.ResolveBaseRef(baseRefFlag)
-				fmt.Printf("--> Resolving affected packages relative to base: %s\n", baseRef)
-
-				affected, err = FindAffectedPackages(baseRef)
-				if err != nil {
-					return fmt.Errorf("failed to calculate affected packages: %w", err)
-				}
-			}
-
-			isCI := os.Getenv("CI") != ""
-			var filtered []string
-			for _, p := range affected {
-				if isCI && strings.Contains(p, "tests/system") {
-					continue
-				}
-				filtered = append(filtered, p)
-			}
-
-			if err := saveAffectedPackagesFile(filtered); err != nil {
-				return fmt.Errorf("failed to write affected_packages.txt: %w", err)
-			}
-
-			if len(filtered) == 0 {
-				fmt.Println("--> No application packages affected. Test suite successfully skipped.")
-				return nil
-			}
-
-			fmt.Println("--> Affected packages to test:")
-			for _, p := range filtered {
-				fmt.Printf("    * %s\n", p)
-			}
-
-			testArgs := append([]string{"test", "-race"}, filtered...)
-			return shared.RunTestsWithReporting(testArgs, "report.xml")
+			return RunTestAffected(baseRefFlag, runAll)
 		},
 	}
 	cmd.Flags().BoolVarP(&runAll, "all", "a", false, "Run tests on all packages regardless of git diff")
 	return cmd
+}
+
+// RunTestAffected runs unit tests on affected packages (or all packages when runAll is true).
+func RunTestAffected(baseRefFlag string, runAll bool) error {
+	fmt.Println("=== [Testing Affected Packages] ====")
+
+	if err := checkCleanWorkspace(); err != nil {
+		return err
+	}
+
+	var affected []string
+	if shared.IsFullRun(runAll) {
+		fmt.Println("--> [Full Run Mode] Nightly/Release or --all detected; testing all packages...")
+		allPkgs, err := shared.LoadModulePackagesAST(shared.FindModuleRoot())
+		if err != nil {
+			return fmt.Errorf("failed to load module packages: %w", err)
+		}
+		for _, p := range allPkgs {
+			affected = append(affected, p.ImportPath)
+		}
+		sort.Strings(affected)
+	} else {
+		baseRef := shared.ResolveBaseRef(baseRefFlag)
+		fmt.Printf("--> Resolving affected packages relative to base: %s\n", baseRef)
+
+		var err error
+		affected, err = FindAffectedPackages(baseRef)
+		if err != nil {
+			return fmt.Errorf("failed to calculate affected packages: %w", err)
+		}
+	}
+
+	isCI := os.Getenv("CI") != ""
+	var filtered []string
+	for _, p := range affected {
+		if isCI && strings.Contains(p, "tests/system") {
+			continue
+		}
+		filtered = append(filtered, p)
+	}
+
+	if err := saveAffectedPackagesFile(filtered); err != nil {
+		return fmt.Errorf("failed to write affected_packages.txt: %w", err)
+	}
+
+	if len(filtered) == 0 {
+		fmt.Println("--> No application packages affected. Test suite successfully skipped.")
+		return nil
+	}
+
+	fmt.Println("--> Affected packages to test:")
+	for _, p := range filtered {
+		fmt.Printf("    * %s\n", p)
+	}
+
+	testArgs := append([]string{"test", "-race"}, filtered...)
+	return shared.RunTestsWithReporting(testArgs, "report.xml")
 }
 
 func FindAffectedPackages(baseRef string) ([]string, error) {

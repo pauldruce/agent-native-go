@@ -92,7 +92,7 @@ containers:
     entrypoint: cmd/app
     doc: docs/architecture.md#c4-level-2-containers
     system_tests:
-      - tests/system
+      - tests/system/app
     uses:
       - target: matlab
         label: os/exec (-batch)

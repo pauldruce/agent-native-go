@@ -1,3 +1,6 @@
+// Convention: each cohesive CI domain command group lives in its own `internal/tools/ci/<pkg>`
+// package exporting `NewCmd() *cobra.Command` (with nested verb subcommands, no hollow wrapper
+// packages) and at least one co-located `*_test.go`. Enforced by `conventions_test.go`.
 package main
 
 import (
@@ -6,12 +9,13 @@ import (
 	"github.com/pauldruce/agent-native-go/internal/tools/ci/build"
 	"github.com/pauldruce/agent-native-go/internal/tools/ci/checkapi"
 	"github.com/pauldruce/agent-native-go/internal/tools/ci/codegen"
-	"github.com/pauldruce/agent-native-go/internal/tools/ci/depsinject"
 	"github.com/pauldruce/agent-native-go/internal/tools/ci/doctor"
 	"github.com/pauldruce/agent-native-go/internal/tools/ci/plan"
 	"github.com/pauldruce/agent-native-go/internal/tools/ci/postbuild"
 	"github.com/pauldruce/agent-native-go/internal/tools/ci/precommit"
+	"github.com/pauldruce/agent-native-go/internal/tools/ci/specs"
 	"github.com/pauldruce/agent-native-go/internal/tools/ci/stophook"
+	"github.com/pauldruce/agent-native-go/internal/tools/ci/wire"
 
 	"github.com/spf13/cobra"
 )
@@ -32,20 +36,18 @@ Custom logic requiring AST analysis or CI coordination is handled here.`,
 	cmd.PersistentFlags().String("base-ref", "", "Target git base ref (defaults to CI environment variable or 'main')")
 
 	cmd.AddCommand(
-		arch.NewCmd(),
-		plan.NewCmd(),
-		checkapi.NewCmd(),
 		affected.NewCmd(),
-		affected.NewTestCmd(),
+		arch.NewCmd(),
 		build.NewCmd(),
-		postbuild.NewCmd(),
+		checkapi.NewCmd(),
+		codegen.NewCmd(),
 		doctor.NewCmd(),
-		depsinject.NewWireCmd(),
-		depsinject.NewWireCheckCmd(),
-		codegen.NewCleanCmd(),
-		codegen.NewMocksCheckCmd(),
+		plan.NewCmd(),
+		postbuild.NewCmd(),
 		precommit.NewCmd(),
+		specs.NewCmd(),
 		stophook.NewCmd(),
+		wire.NewCmd(),
 	)
 
 	return cmd

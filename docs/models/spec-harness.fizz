@@ -1,0 +1,138 @@
+# Adversarial FizzBee model of the EP + Living Spec + Test + Commit harness.
+# Toggle GUARD_* constants to False to run ablation and see which 1-step
+# sloppy-agent fault violates each safety invariant on main.
+
+GUARD_DUPLICATE_ID   = True   # DUPLICATE_SPEC_ID
+GUARD_EP_LIFECYCLE   = True   # EP_LIFECYCLE
+GUARD_SPEC_REF       = True   # SPEC_REF_BROKEN
+GUARD_SPEC_UNTESTED  = True   # SPEC_UNTESTED
+GUARD_SPEC_SIZE      = True   # SPEC_SIZE
+GUARD_ARCHIVE_LINK   = True   # ARCHIVE_LINK
+
+action Init:
+    ep_status = "none"         # "none" | "active" | "folded" | "rejected"
+    ep_loc = "none"            # "none" | "eps" | "archive"
+    ep_reqs = set()
+    spec_reqs = set()          # active requirement IDs in docs/specs/
+    spec_lines = 40
+    spec_links_archive = False
+    test_tags = set()          # IDs tagged via // +ci:spec in *_test.go
+    has_untagged_test = False
+    code_synced = True
+    weak_test = False
+    committed = False
+
+# --- Happy Path ---
+
+atomic action ActivateEP:
+    if ep_status == "none":
+        ep_status = "active"
+        ep_loc = "eps"
+        ep_reqs = set(["CALC-004"])
+        committed = False
+
+atomic action AddSpecTest:
+    if ep_status == "active":
+        test_tags.add("CALC-004")
+        committed = False
+
+atomic action FoldAndArchive:
+    if ep_status == "active" and "CALC-004" in test_tags and spec_lines + 20 <= 250:
+        spec_reqs = spec_reqs | ep_reqs
+        ep_reqs = set()
+        ep_status = "folded"
+        ep_loc = "archive"
+        spec_lines = spec_lines + 20
+        committed = False
+
+# --- Adversarial / Sloppy Agent Faults ---
+
+atomic action FoldWithoutArchiving:
+    if ep_status == "active":
+        spec_reqs = spec_reqs | ep_reqs   # leaves EP active in docs/eps/
+        committed = False
+
+atomic action MarkFoldedInPlace:
+    if ep_status == "active":
+        ep_status = "folded"              # forgets to move to docs/eps/archive/
+        committed = False
+
+atomic action AddTestWithoutSpecTag:
+    if ep_status == "active":
+        has_untagged_test = True
+        committed = False
+
+atomic action TagTypoOrDeletedID:
+    test_tags.add("CALC-999")
+    committed = False
+
+atomic action AppendSpecPastBudget:
+    spec_lines = 300
+    committed = False
+
+atomic action LinkLivingSpecToArchive:
+    spec_links_archive = True
+    committed = False
+
+atomic action HotfixCodeAndTestOnly:
+    if len(spec_reqs) > 0:
+        code_synced = False               # updates code + tagged test, skips docs/specs/
+        committed = False
+
+atomic action AddWeakTaggedTest:
+    if ep_status == "active":
+        test_tags.add("CALC-004")
+        weak_test = True                  # tagged test has no real assertions
+        committed = False
+
+# --- Deterministic Gate (ci specs check) ---
+
+atomic action CommitToMain:
+    ok = True
+    if GUARD_DUPLICATE_ID and ep_status == "active" and len(ep_reqs & spec_reqs) > 0:
+        ok = False
+    if GUARD_EP_LIFECYCLE:
+        if ep_status in ("folded", "rejected") and ep_loc != "archive":
+            ok = False
+        if ep_status == "active" and ep_loc != "eps":
+            ok = False
+    if GUARD_SPEC_REF and not test_tags.issubset(spec_reqs | ep_reqs):
+        ok = False
+    if GUARD_SPEC_UNTESTED and not spec_reqs.issubset(test_tags):
+        ok = False
+    if GUARD_SPEC_SIZE and spec_lines > 250:
+        ok = False
+    if GUARD_ARCHIVE_LINK and spec_links_archive:
+        ok = False
+    if ok:
+        committed = True
+
+# --- Safety Assertions on Committed State ---
+
+always assertion NoDuplicateTruth:
+    return not committed or ep_status != "active" or len(ep_reqs & spec_reqs) == 0
+
+always assertion CleanArchiveState:
+    return not committed or (
+        (ep_status not in ("folded", "rejected") or ep_loc == "archive") and
+        (ep_status != "active" or ep_loc == "eps")
+    )
+
+always assertion NoBrokenSpecRefs:
+    return not committed or test_tags.issubset(spec_reqs | ep_reqs)
+
+always assertion EveryActiveReqLinked:
+    return not committed or spec_reqs.issubset(test_tags)
+
+always assertion BoundedLivingSpecs:
+    return not committed or spec_lines <= 250
+
+always assertion OneWayArchiveIsolation:
+    return not committed or not spec_links_archive
+
+# Semantic invariants (expected to FAIL without stophook nomination + higher-model review — uncomment to observe counterexamples):
+# always assertion CodeMatchesSpecProse:
+#     return not committed or code_synced
+#
+# always assertion TestHasRealSignal:
+#     return not committed or not weak_test

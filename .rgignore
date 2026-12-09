@@ -1,3 +1,4 @@
 *.svg
 .private/
 mockery_mocks_test.go
+docs/eps/archive/

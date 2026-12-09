@@ -6,6 +6,7 @@ import (
 	"github.com/pauldruce/agent-native-go/internal/adaptors/calculator/scientific"
 )
 
+// +ci:spec CALC-002
 func TestScientificCalculator(t *testing.T) {
 	eng := scientific.New()
 

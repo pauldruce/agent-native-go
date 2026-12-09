@@ -10,8 +10,8 @@ import (
 	"strings"
 
 	"github.com/pauldruce/agent-native-go/internal/tools/ci/arch"
-	"github.com/pauldruce/agent-native-go/internal/tools/ci/depsinject"
 	"github.com/pauldruce/agent-native-go/internal/tools/ci/shared"
+	"github.com/pauldruce/agent-native-go/internal/tools/ci/wire"
 
 	"github.com/spf13/cobra"
 )
@@ -158,7 +158,7 @@ func Run(root string) error {
 	}
 
 	if plan.NeedWireCheck {
-		if err := depsinject.RunWireCheck(root); err != nil {
+		if err := wire.RunWireCheck(root); err != nil {
 			return err
 		}
 	}

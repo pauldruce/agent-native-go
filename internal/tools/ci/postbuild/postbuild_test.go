@@ -34,7 +34,7 @@ func TestSelectSystemTestPackagesFromAffected(t *testing.T) {
 		selected, err := postbuild.SelectSystemTestPackagesFromAffected(root, nil, true)
 		require.NoError(t, err)
 		assert.ElementsMatch(t, []string{
-			"github.com/pauldruce/agent-native-go/tests/system",
+			"github.com/pauldruce/agent-native-go/tests/system/app",
 			"github.com/pauldruce/agent-native-go/tests/system/worker",
 		}, selected)
 	})

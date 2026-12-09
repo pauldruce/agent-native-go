@@ -9,26 +9,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
-
-	"github.com/pauldruce/agent-native-go/internal/tools/ci/shared"
-
-	"github.com/spf13/cobra"
 )
-
-// NewMocksCheckCmd constructs the `ci mocks-check` subcommand.
-func NewMocksCheckCmd() *cobra.Command {
-	return &cobra.Command{
-		Use:   "mocks-check",
-		Short: "Verify co-located mockery_mocks_test.go files match .mockery.yml without hand edits",
-		RunE: func(cmd *cobra.Command, _ []string) error {
-			if err := CheckMocks(shared.FindModuleRoot()); err != nil {
-				return err
-			}
-			_, _ = fmt.Fprintln(cmd.OutOrStdout(), "  [OK] Generated mocks are up to date.")
-			return nil
-		},
-	}
-}
 
 // CheckMocks regenerates mocks into a temporary directory and verifies the workspace matches byte-for-byte.
 func CheckMocks(root string) error {

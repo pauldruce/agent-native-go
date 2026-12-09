@@ -45,7 +45,7 @@ func TestLoadModulePackagesAST(t *testing.T) {
 	assert.Contains(t, found, "github.com/pauldruce/agent-native-go/internal/adaptors/calculator/vibe")
 	assert.Contains(t, found, "github.com/pauldruce/agent-native-go/internal/entities")
 
-	sysPkg := found["github.com/pauldruce/agent-native-go/tests/system"]
+	sysPkg := found["github.com/pauldruce/agent-native-go/tests/system/app"]
 	assert.Contains(t, sysPkg.TestImports, "github.com/pauldruce/agent-native-go/cmd/app")
 	assert.Contains(t, sysPkg.Artifacts, "dist/app")
 

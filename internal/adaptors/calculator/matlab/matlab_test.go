@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// +ci:spec CALC-003
 func TestEngine_Eval_WithMockClient(t *testing.T) {
 	client := NewMockClient(t)
 	client.EXPECT().Eval(mock.Anything, "1+1").Return("2", nil).Once()

@@ -33,7 +33,7 @@ The repository defines three runnable `package main` binaries (no separate datas
 | :--- | :--- | :--- | :--- |
 | **`app` CLI** | `cmd/app` | Primary user-facing CLI (`calc`, `history`, `update`, `version`). Wired via Google Wire (`cmd/app/wire.go`). | Entrypoint import graph across `cmd/app`, `internal/usecases/app`, `internal/entities`, reachable adaptors, and `internal/dependencies` |
 | **`worker` CLI** | `cmd/worker` | Minimal standalone batch CLI (`--task`, `--count`, `--version`) demonstrating multi-binary cross-compilation and isolated system testing. | Entrypoint import graph across `cmd/worker` and `internal/entities` |
-| **`ci` Orchestrator** | `internal/tools/ci` | Vendor-neutral CI/dev CLI (`arch`, `plan`, `affected`, `test-affected`, `build`, `post-build-test`, `check-api`, `doctor`, `wire`, `wire-check`, `clean-generated`, `mocks-check`, `pre-commit`, `stop-hook`). | `internal/tools/ci/...` and `internal/dependencies` |
+| **`ci` Orchestrator** | `internal/tools/ci` | Vendor-neutral CI/dev CLI (`affected`, `arch`, `build`, `check-api`, `codegen`, `doctor`, `plan`, `post-build-test`, `pre-commit`, `specs`, `stop-hook`, `wire`). | `internal/tools/ci/...` and `internal/dependencies` |
 
 ![C4 Level 2: Containers](diagrams/c4-containers.svg)
 
@@ -56,4 +56,4 @@ When instantiating this template under a new Go module path or adding a new `int
 
 `internal/tools/ci/build` discovers runtime `package main` binaries outside non-runtime directories and cross-compiles them for `linux/amd64`, `darwin/arm64`, `darwin/amd64`, and `windows/amd64` into `dist/` with `dist/checksums.sha256`.
 
-Black-box system tests (`tests/system` for `app`, `tests/system/worker` for `worker`) execute compiled binaries as subprocesses and declare `// +ci:depends_on` and `// +ci:artifact` directives so AST analysis triggers only the affected binary's system tests. Multi-platform CI configuration details live in [`docs/ci-setup.md`](./ci-setup.md).
+Black-box system tests (`tests/system/app` for `app`, `tests/system/worker` for `worker`) execute compiled binaries as subprocesses and declare `// +ci:depends_on` and `// +ci:artifact` directives so AST analysis triggers only the affected binary's system tests. Multi-platform CI configuration details live in [`docs/ci-setup.md`](./ci-setup.md).

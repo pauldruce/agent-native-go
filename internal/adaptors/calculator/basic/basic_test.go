@@ -6,6 +6,7 @@ import (
 	"github.com/pauldruce/agent-native-go/internal/adaptors/calculator/basic"
 )
 
+// +ci:spec CALC-001
 func TestBasicCalculator(t *testing.T) {
 	eng := basic.New()
 

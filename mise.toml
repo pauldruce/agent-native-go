@@ -10,6 +10,8 @@ GOLANGCI_LINT_CACHE = "{{config_root}}/.private/golangci-lint"
 d2 = "0.9.0"
 golangci-lint = "2.9.0"
 "go:golang.org/x/tools/gopls" = "0.23.0"
+"github:fizzbee-io/fizzbee" = "0.5.4"
+"npm:@informalsystems/quint" = "0.35.0"
 
 # -----------------------------------------------------------------------------
 # CI Pipeline Stages
@@ -23,7 +25,7 @@ run = "go run ./internal/tools/ci plan"
 [tasks."ci:pre-build-test"]
 description = "Stage 1: Lints, checks pkg/ APIs, and tests affected packages"
 depends = ["lint", "check:api"]
-run = "go run ./internal/tools/ci test-affected"
+run = "go run ./internal/tools/ci affected test"
 
 [tasks."ci:build"]
 description = "Stage 2: Cross-compiles discovered runtime binaries on Linux for all target platforms"
@@ -37,7 +39,7 @@ run = "go run ./internal/tools/ci post-build-test"
 alias = "ci:release"
 description = "Nightly/Release: Execute full 3-stage pipeline testing ALL packages across the repository"
 env = { CI_RUN_ALL = "true" }
-depends = ["arch:check", "wire:check", "mocks:check", "check:deadcode", "ci:pre-build-test", "ci:build", "ci:post-build-test"]
+depends = ["arch:check", "spec:check", "wire:check", "mocks:check", "check:deadcode", "ci:pre-build-test", "ci:build", "ci:post-build-test"]
 
 # -----------------------------------------------------------------------------
 # Testing Tasks
@@ -46,7 +48,7 @@ depends = ["arch:check", "wire:check", "mocks:check", "check:deadcode", "ci:pre-
 [tasks.test]
 alias = "test:affected"
 description = "Local dev: Run tests strictly on affected packages (including uncommitted changes)"
-run = "go run ./internal/tools/ci test-affected"
+run = "go run ./internal/tools/ci affected test"
 
 [tasks."test:all"]
 description = "Local dev: Run all unit, integration, and system tests across the repository"
@@ -91,6 +93,14 @@ run = "go run ./internal/tools/ci doctor"
 description = "Display C4 L1/L2 architecture map with live derived package counts and doc links"
 run = "go run ./internal/tools/ci arch map"
 
+[tasks."spec:map"]
+description = "Display living specs, linked +ci:spec test files, and active EPs"
+run = "go run ./internal/tools/ci specs map"
+
+[tasks."spec:check"]
+description = "Verify living spec sizes, EP lifecycle/archive isolation, and +ci:spec test links"
+run = "go run ./internal/tools/ci specs check"
+
 [tasks."arch:inspect"]
 description = "Inspect a container, external system, or Go package with linked doc excerpt and imports"
 run = "go run ./internal/tools/ci arch inspect"
@@ -113,15 +123,15 @@ run = "git config core.hooksPath .githooks"
 
 [tasks."mocks:generate"]
 description = "Clean and regenerate co-located mockery_mocks_test.go files"
-run = "go run ./internal/tools/ci clean-generated --mocks && go tool github.com/vektra/mockery/v3"
+run = "go run ./internal/tools/ci codegen clean --mocks && go tool github.com/vektra/mockery/v3"
 
 [tasks."mocks:check"]
 description = "Verify generated mockery_mocks_test.go files match .mockery.yml without hand edits"
-run = "go run ./internal/tools/ci mocks-check"
+run = "go run ./internal/tools/ci codegen mocks-check"
 
 [tasks."clean:generated"]
 description = "Safely remove header-verified generated Go files (mocks and wire)"
-run = "go run ./internal/tools/ci clean-generated"
+run = "go run ./internal/tools/ci codegen clean"
 
 [tasks.deps]
 description = "Display ASCII dependency tree of application packages via goda"
@@ -141,4 +151,12 @@ run = "go run ./internal/tools/ci wire"
 
 [tasks."wire:check"]
 description = "Verify generated wire_gen.go files match wire.go injectors"
-run = "go run ./internal/tools/ci wire-check"
+run = "go run ./internal/tools/ci wire check"
+
+[tasks."model:quint"]
+description = "Typecheck and simulate the Quint spec-harness model"
+run = "quint typecheck docs/models/spec-harness.qnt && quint run --max-samples=500 --invariant=allDeterministicInvariants docs/models/spec-harness.qnt"
+
+[tasks."model:fizz"]
+description = "Model-check the FizzBee spec-harness model"
+run = "fizz docs/models/spec-harness.fizz"

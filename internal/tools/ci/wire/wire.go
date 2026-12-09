@@ -1,31 +1,34 @@
-package depsinject
+package wire
 
 import (
 	"bytes"
 	"fmt"
-	"github.com/pauldruce/agent-native-go/internal/tools/ci/shared"
 	"os"
 	"os/exec"
 	"strings"
 
+	"github.com/pauldruce/agent-native-go/internal/tools/ci/shared"
 	"github.com/spf13/cobra"
 )
 
-func NewWireCmd() *cobra.Command {
-	return &cobra.Command{
+// NewCmd constructs the `ci wire` command group (`wire`, `wire check`).
+func NewCmd() *cobra.Command {
+	cmd := &cobra.Command{
 		Use:   "wire",
-		Short: "Regenerate Google Wire dependency injection code for all wireinject packages",
-		RunE: func(cmd *cobra.Command, args []string) error {
+		Short: "Regenerate or verify Google Wire dependency injection code for all wireinject packages",
+		RunE: func(cmd *cobra.Command, _ []string) error {
 			return RunWire(shared.FindModuleRoot())
 		},
 	}
+	cmd.AddCommand(newCheckCmd())
+	return cmd
 }
 
-func NewWireCheckCmd() *cobra.Command {
+func newCheckCmd() *cobra.Command {
 	return &cobra.Command{
-		Use:   "wire-check",
+		Use:   "check",
 		Short: "Verify generated wire_gen.go files match their wire.go injectors via wire diff",
-		RunE: func(cmd *cobra.Command, args []string) error {
+		RunE: func(cmd *cobra.Command, _ []string) error {
 			return RunWireCheck(shared.FindModuleRoot())
 		},
 	}
@@ -47,6 +50,7 @@ func wirePackageArgs(root string) ([]string, error) {
 	return args, nil
 }
 
+// RunWire regenerates wire_gen.go files for all wireinject packages under root.
 func RunWire(root string) error {
 	pkgArgs, err := wirePackageArgs(root)
 	if err != nil {
@@ -64,6 +68,7 @@ func RunWire(root string) error {
 	return cmd.Run()
 }
 
+// RunWireCheck verifies generated wire_gen.go files match their wire.go injectors via wire diff.
 func RunWireCheck(root string) error {
 	pkgArgs, err := wirePackageArgs(root)
 	if err != nil {

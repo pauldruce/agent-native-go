@@ -53,6 +53,14 @@ To ensure these guards add net value rather than token/latency drag, run an A/B 
    - **Tune thresholds** if `> 100` added lines triggers too often on boilerplate tests (e.g., raise to `150` or exclude `*_test.go`).
    - **Drop nomination** if nominated reviews consistently produce zero diff reductions while adding `> 25%` token overhead.
 
+## Production Engineering Sources
+
+Patterns adopted here align with published practices from large-scale engineering teams running autonomous coding agents (beyond frontier AI lab blogs):
+
+- **Stripe (*Minions*)**: Interleave deterministic checkpoints (linters, type checks, CI gates) between agentic turns to save tokens and prevent style invention; use directory-scoped rule files (e.g. [`internal/tools/ci/AGENTS.md`](../internal/tools/ci/AGENTS.md)) rather than giant global prompts.
+- **Google (*Tricorder* & *Cider*)**: Surface low-false-positive, actionable diagnostics with inline remediation hints (`fix: ...`) at review/hook time, paired with live code-graph indexing (`gopls`, `arch:inspect`).
+- **Uber (*uReview*) & Shopify (*River*)**: Catch "invisible copies" (tidy-looking local code that duplicates existing monorepo helpers) and semantic drift via fresh-context architectural review rather than brittle copy-paste linters.
+
 ## Sources & References
 
 - Architecture & C4 guide: [`docs/architecture.md`](./architecture.md)

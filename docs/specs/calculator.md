@@ -1,0 +1,56 @@
+# Calculator Living Specification
+
+> Keep this document concise (`<= 250` lines) and behavior-focused. Condense superseded sections rather than appending indefinitely; never link into `docs/eps/archive/`.
+
+## Abstract
+
+`app calc` provides a single CLI entry point for four calculation modes — `basic`, `scientific`, `matlab`, and `vibe` — with uniform result formatting, history recording, and clean error reporting across local and external-CLI backends.
+
+## Motivation, Pain Points & Users
+
+- **CLI Operator / Engineer**: Needs fast, offline integer math (`basic`, `scientific`) without spinning up external runtimes, while still being able to escalate complex expressions (`matlab`) or natural-language queries (`vibe`) from the same CLI.
+- **CI / Template Maintainer**: Needs deterministic local calculation paths for fast unit/system tests alongside isolated external-CLI adaptors (`matlab`, `claude`, `agy`) that can be mocked cleanly and fail explicitly when external binaries are unavailable.
+
+## Non-Goals
+
+- No interactive REPL or streaming session mode.
+- No arbitrary-precision or floating-point arithmetic engine (local modes operate on integers).
+- No cross-process persistent history database (history is stored in-memory per invocation unless extended).
+
+## Requirements
+
+- [CALC-001] Basic integer arithmetic supports `add`, `multiply`, and `divide`, returning an explicit error on divide-by-zero.
+- [CALC-002] Scientific integer exponentiation supports `pow` for non-negative exponents (`b >= 0`) and returns an error on negative exponents.
+- [CALC-003] MATLAB calculation mode delegates expressions to an isolated external CLI client and surfaces binary or execution errors without silent fallback.
+- [CALC-004] Vibe (LLM) calculation mode routes natural-language prompts to the default backend (`agy`) or an explicitly prefixed backend (`claude:` / `agy:`), surfacing execution errors.
+- [CALC-005] CLI `calc` routing supports explicit mode subcommands (`calc <basic|scientific|matlab|vibe> ...`) and shorthand basic operations (`calc <add|mul|div> <a> <b>`), returning clear usage or unknown-mode errors on invalid arguments.
+- [CALC-006] Result display and history recording print `[Result] <value>` on success; integer results are saved to history (propagating save errors), while non-integer outputs display without failing history persistence.
+
+## Functional Design
+
+### Command Grammar
+
+| Invocation | Mode | Arguments |
+| :--- | :--- | :--- |
+| `calc basic <add\|mul\|div> <a> <b>` | `basic` | Operation + 2 integer operands |
+| `calc <add\|mul\|div> <a> <b>` | `basic` | Shorthand operation + 2 integer operands |
+| `calc scientific <pow> <a> <b>` | `scientific` | Operation + 2 integer operands |
+| `calc matlab "<expression>"` | `matlab` | Expression string joined from remaining args |
+| `calc vibe [claude\|agy] "<prompt>"` | `vibe` | Optional backend prefix + prompt text |
+
+### Dispatch & Error Flow
+
+```text
+args ─▶ parse mode & operands ─(invalid)─▶ usage / unknown-mode error
+          │
+          ▼ (valid)
+     Calculator.Calculate(mode, opOrExpr, operands...)
+          │
+          ├─(err != nil)──▶ return backend error (skip history & display)
+          └─(resStr)──────▶ if strconv.Atoi(resStr) succeeds ─▶ HistoryStore.Save(...)
+                             └─▶ Displayer.ShowMessage("[Result] " + resStr)
+```
+
+### External Backend Isolation Contract
+
+External calculation tools (`matlab`, `claude`, `agy`) are isolated behind consumer-defined interfaces and external CLI adaptors so unit tests run offline via generated mocks and never invoke live external binaries during standard `go test` runs.

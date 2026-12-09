@@ -13,6 +13,7 @@ import (
 
 const expectedFramedPrompt = "Perform this calculation and return ONLY the final answer, without explanation: what is 2 + 2?"
 
+// +ci:spec CALC-004
 func TestRouterEngine_DefaultBackend(t *testing.T) {
 	claudeMock := NewMockBackend(t)
 	agyMock := NewMockBackend(t)

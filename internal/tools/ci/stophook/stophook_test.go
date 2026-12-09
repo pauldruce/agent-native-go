@@ -54,6 +54,8 @@ func TestReviewTriggers(t *testing.T) {
 	assert.Contains(t, stophook.ReviewTriggers([]string{"cmd/worker/main.go"}, "+++ b/cmd/worker/main.go\n+_ = f() //nolint:errcheck // ok\n"), "new override directive")
 	assert.Contains(t, stophook.ReviewTriggers([]string{"internal/entities/big.go"}, "+++ b/internal/entities/big.go\n+// +ci:ignore FILE_SIZE // table\n"), "new override directive")
 	assert.Contains(t, stophook.ReviewTriggers([]string{"internal/tools/ci/arch/check.go"}, ""), "harness/policy files changed")
+	assert.Contains(t, stophook.ReviewTriggers([]string{"internal/usecases/app/app_test.go"}, "+++ b/internal/usecases/app/app_test.go\n+// +ci:spec CALC-001\n"), "spec-linked test changed without updating docs/specs/")
+	assert.Empty(t, stophook.ReviewTriggers([]string{"internal/usecases/app/app_test.go", "docs/specs/calculator.md"}, "+++ b/internal/usecases/app/app_test.go\n+// +ci:spec CALC-001\n"))
 
 	var bigGen strings.Builder
 	bigGen.WriteString("+++ b/internal/usecases/app/mockery_mocks_test.go\n")

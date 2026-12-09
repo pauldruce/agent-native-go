@@ -8,10 +8,6 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
-
-	"github.com/pauldruce/agent-native-go/internal/tools/ci/shared"
-
-	"github.com/spf13/cobra"
 )
 
 // CleanOptions selects which header-verified generated Go files CleanGenerated targets.
@@ -19,34 +15,6 @@ type CleanOptions struct {
 	Mocks  bool
 	Wire   bool
 	DryRun bool
-}
-
-// NewCleanCmd constructs the `ci clean-generated` subcommand.
-func NewCleanCmd() *cobra.Command {
-	var opts CleanOptions
-	cmd := &cobra.Command{
-		Use:   "clean-generated",
-		Short: "Safely remove header-verified generated Go files (mocks, wire)",
-		RunE: func(cmd *cobra.Command, args []string) error {
-			paths, err := CleanGenerated(shared.FindModuleRoot(), opts)
-			if err != nil {
-				return err
-			}
-			verb := "Removed"
-			if opts.DryRun {
-				verb = "Would remove"
-			}
-			for _, p := range paths {
-				fmt.Printf("%s: %s\n", verb, p)
-			}
-			fmt.Printf("--> %s %d generated file(s).\n", verb, len(paths))
-			return nil
-		},
-	}
-	cmd.Flags().BoolVar(&opts.Mocks, "mocks", false, "Clean mockery-generated Go files")
-	cmd.Flags().BoolVar(&opts.Wire, "wire", false, "Clean Wire-generated Go files")
-	cmd.Flags().BoolVar(&opts.DryRun, "dry-run", false, "Report matching generated files without deleting them")
-	return cmd
 }
 
 // CleanGenerated removes (or previews with DryRun) header-verified generated Go files under root.
