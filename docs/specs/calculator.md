@@ -25,6 +25,7 @@
 - [CALC-004] Vibe (LLM) calculation mode routes natural-language prompts to the default backend (`agy`) or an explicitly prefixed backend (`claude:` / `agy:`), surfacing execution errors.
 - [CALC-005] CLI `calc` routing supports explicit mode subcommands (`calc <basic|scientific|matlab|vibe> ...`) and shorthand basic operations (`calc <add|mul|div> <a> <b>`), returning clear usage or unknown-mode errors on invalid arguments.
 - [CALC-006] Result display and history recording print `[Result] <value>` on success; integer results are saved to history (propagating save errors), while non-integer outputs display without failing history persistence.
+- [CALC-007] `app calc` supports `--format <text|raw|json>` (default `text`): `text` prints `[Result] <value>`, `raw` prints `<value>` without prefix, and `json` prints `{"result":"<value>"}` to stdout; invalid formats return a validation error.
 
 ## Functional Design
 

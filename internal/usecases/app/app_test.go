@@ -231,3 +231,90 @@ func TestApp_UpdateFailure_WithMocks(t *testing.T) {
 		t.Fatalf("expected signature verification failed error, got: %v", err)
 	}
 }
+
+// +ci:spec CALC-007
+func TestApp_CalcFormat_WithMocks(t *testing.T) {
+	cases := []struct {
+		name    string
+		args    []string
+		res     string
+		wantMsg string
+	}{
+		{
+			name:    "explicit text format",
+			args:    []string{"calc", "--format", "text", "add", "1", "2"},
+			res:     "3",
+			wantMsg: "[Result] 3",
+		},
+		{
+			name:    "raw format",
+			args:    []string{"calc", "--format", "raw", "add", "1", "2"},
+			res:     "3",
+			wantMsg: "3",
+		},
+		{
+			name:    "raw format with equals and multi-word output",
+			args:    []string{"calc", "--format=raw", "vibe", "hello"},
+			res:     "forty two",
+			wantMsg: "forty two",
+		},
+		{
+			name:    "json format",
+			args:    []string{"calc", "--format=json", "add", "1", "2"},
+			res:     "3",
+			wantMsg: `{"result":"3"}`,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			calc := NewMockCalculator(t)
+			disp := NewMockDisplayer(t)
+			hist := NewMockHistoryStore(t)
+
+			if tc.args[len(tc.args)-2] == "vibe" {
+				calc.EXPECT().Calculate(entities.ModeVibe, "hello").Return(tc.res, nil).Once()
+			} else {
+				calc.EXPECT().Calculate(entities.ModeBasic, "add", []int{1, 2}).Return(tc.res, nil).Once()
+				hist.EXPECT().Save(entities.Record{Operation: "[basic] add", Result: 3}).Return(nil).Once()
+			}
+			disp.EXPECT().ShowMessage(tc.wantMsg).Once()
+
+			application := app.NewApp(calc, nil, disp, hist, "1.0.0")
+			if err := application.Run(tc.args); err != nil {
+				t.Fatalf("Run(%v) unexpected error: %v", tc.args, err)
+			}
+		})
+	}
+}
+
+// +ci:spec CALC-007
+func TestApp_CalcFormatErrors(t *testing.T) {
+	application := app.NewApp(nil, nil, nil, nil, "1.0.0")
+	cases := []struct {
+		name    string
+		args    []string
+		wantErr string
+	}{
+		{
+			name:    "missing format value",
+			args:    []string{"calc", "--format"},
+			wantErr: "flag needs an argument: --format",
+		},
+		{
+			name:    "invalid format value",
+			args:    []string{"calc", "--format", "xml", "add", "1", "2"},
+			wantErr: `invalid format "xml"`,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := application.Run(tc.args)
+			if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+				t.Fatalf("Run(%v) = %v; want error containing %q", tc.args, err, tc.wantErr)
+			}
+		})
+	}
+}
+

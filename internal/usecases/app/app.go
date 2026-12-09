@@ -1,6 +1,7 @@
 package app
 
 import (
+	"encoding/json"
 	"fmt"
 	"strconv"
 	"strings"
@@ -77,8 +78,14 @@ func (a *App) Run(args []string) error {
 }
 
 func (a *App) runCalc(args []string) error {
+	format, rest, err := parseCalcFormat(args[1:])
+	if err != nil {
+		return err
+	}
+	args = append([]string{args[0]}, rest...)
+
 	if len(args) < 2 {
-		return fmt.Errorf("usage: calc <basic|scientific|matlab|vibe> <args...> or calc <add|mul> <a> <b>")
+		return fmt.Errorf("usage: calc [--format <text|raw|json>] <basic|scientific|matlab|vibe> <args...> or calc <add|mul> <a> <b>")
 	}
 
 	firstArg := args[1]
@@ -159,8 +166,47 @@ func (a *App) runCalc(args []string) error {
 		}
 	}
 
-	a.disp.ShowMessage(fmt.Sprintf("[Result] %s", resStr))
+	switch format {
+	case "text":
+		a.disp.ShowMessage(fmt.Sprintf("[Result] %s", resStr))
+	case "raw":
+		a.disp.ShowMessage(resStr)
+	case "json":
+		payload, err := json.Marshal(struct {
+			Result string `json:"result"`
+		}{Result: resStr})
+		if err != nil {
+			return fmt.Errorf("failed to marshal result: %w", err)
+		}
+		a.disp.ShowMessage(string(payload))
+	}
 	return nil
+}
+
+func parseCalcFormat(args []string) (string, []string, error) {
+	format := "text"
+	rest := make([]string, 0, len(args))
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		switch {
+		case arg == "--format":
+			if i+1 >= len(args) {
+				return "", nil, fmt.Errorf("flag needs an argument: --format")
+			}
+			format = args[i+1]
+			i++
+		case strings.HasPrefix(arg, "--format="):
+			format = strings.TrimPrefix(arg, "--format=")
+		default:
+			rest = append(rest, arg)
+		}
+	}
+	switch format {
+	case "text", "raw", "json":
+		return format, rest, nil
+	default:
+		return "", nil, fmt.Errorf("invalid format %q: must be text, raw, or json", format)
+	}
 }
 
 func (a *App) runHistory() error {
