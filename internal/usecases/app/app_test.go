@@ -5,6 +5,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/pauldruce/agent-native-go/internal/entities"
 	"github.com/pauldruce/agent-native-go/internal/usecases/app"
 )
@@ -12,12 +15,10 @@ import (
 func TestApp_NoArgs(t *testing.T) {
 	disp := NewMockDisplayer(t)
 	disp.EXPECT().ShowMessage("App Version: 1.2.3").Once()
-	disp.EXPECT().ShowMessage("Commands: calc <basic|scientific|matlab|vibe> <args...>, history, update <staged> <target> <ver>, version").Once()
+	disp.EXPECT().ShowMessage("Commands: calc <basic|scientific|matlab|vibe> <args...>, history [--limit <n>|--all], update <staged> <target> <ver>, version").Once()
 
 	application := app.NewApp(nil, nil, disp, nil, "1.2.3")
-	if err := application.Run(nil); err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	require.NoError(t, application.Run(nil))
 }
 
 func TestApp_Version(t *testing.T) {
@@ -177,6 +178,7 @@ func TestApp_ValidationErrors(t *testing.T) {
 	}
 }
 
+// +ci:spec HIST-001
 func TestApp_History_WithMocks(t *testing.T) {
 	disp := NewMockDisplayer(t)
 	hist := NewMockHistoryStore(t)
@@ -190,20 +192,80 @@ func TestApp_History_WithMocks(t *testing.T) {
 	disp.EXPECT().ShowMessage("[2] [scientific] pow = 12").Once()
 
 	application := app.NewApp(nil, nil, disp, hist, "1.0.0")
-	if err := application.Run([]string{"history"}); err != nil {
-		t.Fatalf("unexpected error: %v", err)
+	require.NoError(t, application.Run([]string{"history"}))
+}
+
+// +ci:spec HIST-001
+func TestApp_History_WithLimit_WithMocks(t *testing.T) {
+	disp := NewMockDisplayer(t)
+	hist := NewMockHistoryStore(t)
+
+	records := []entities.Record{
+		{Operation: "[basic] add", Result: 10},
+		{Operation: "[basic] mul", Result: 20},
+	}
+	hist.EXPECT().GetRecent(10).Return(records, nil).Once()
+	disp.EXPECT().ShowMessage("[1] [basic] add = 10").Once()
+	disp.EXPECT().ShowMessage("[2] [basic] mul = 20").Once()
+
+	application := app.NewApp(nil, nil, disp, hist, "1.0.0")
+	require.NoError(t, application.Run([]string{"history", "--limit", "10"}))
+}
+
+// +ci:spec HIST-001
+func TestApp_History_WithAll_WithMocks(t *testing.T) {
+	disp := NewMockDisplayer(t)
+	hist := NewMockHistoryStore(t)
+
+	records := []entities.Record{
+		{Operation: "[basic] add", Result: 1},
+		{Operation: "[basic] mul", Result: 2},
+	}
+	hist.EXPECT().GetRecent(0).Return(records, nil).Once()
+	disp.EXPECT().ShowMessage("[1] [basic] add = 1").Once()
+	disp.EXPECT().ShowMessage("[2] [basic] mul = 2").Once()
+
+	application := app.NewApp(nil, nil, disp, hist, "1.0.0")
+	require.NoError(t, application.Run([]string{"history", "--all"}))
+}
+
+// +ci:spec HIST-001
+func TestApp_History_ValidationErrors(t *testing.T) {
+	cases := []struct {
+		name    string
+		args    []string
+		wantErr string
+	}{
+		{"zero limit", []string{"history", "--limit", "0"}, "--limit must be greater than 0"},
+		{"negative limit", []string{"history", "--limit", "-3"}, "--limit must be greater than 0"},
+		{"non-integer limit", []string{"history", "--limit", "abc"}, "usage: history"},
+		{"combine all and default limit", []string{"history", "--all", "--limit", "5"}, "cannot combine --limit and --all"},
+		{"combine all and custom limit", []string{"history", "--all", "--limit", "10"}, "cannot combine --limit and --all"},
+		{"unknown flag", []string{"history", "--unknown"}, "usage: history"},
+		{"unexpected positional arg", []string{"history", "extra"}, "unexpected argument"},
+		{"positional arg after flag", []string{"history", "--limit", "10", "extra"}, "unexpected argument"},
+	}
+
+	hist := NewMockHistoryStore(t) // no expectations: store must not be queried on invalid args
+	application := app.NewApp(nil, nil, nil, hist, "1.0.0")
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := application.Run(tc.args)
+			require.Error(t, err)
+			assert.ErrorContains(t, err, tc.wantErr)
+		})
 	}
 }
 
+// +ci:spec HIST-001
 func TestApp_HistoryError(t *testing.T) {
 	hist := NewMockHistoryStore(t)
 	hist.EXPECT().GetRecent(5).Return(nil, errors.New("read failed")).Once()
 
 	application := app.NewApp(nil, nil, nil, hist, "1.0.0")
 	err := application.Run([]string{"history"})
-	if err == nil || !strings.Contains(err.Error(), "read failed") {
-		t.Fatalf("expected history error, got: %v", err)
-	}
+	require.Error(t, err)
+	assert.ErrorContains(t, err, "read failed")
 }
 
 func TestApp_Update_WithMocks(t *testing.T) {

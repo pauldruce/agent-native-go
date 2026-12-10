@@ -30,3 +30,25 @@ func (s *SystemTestSuite) TestBinaryUpdateFidelity() {
 	s.Require().NoError(err)
 	s.Equal("v2.5.0", string(data))
 }
+
+func (s *SystemTestSuite) TestBinaryHistoryFlagsFidelity() {
+	for _, args := range [][]string{
+		{"history"},
+		{"history", "--limit", "10"},
+		{"history", "--all"},
+	} {
+		cmd := exec.Command(s.binPath, args...)
+		out, err := cmd.CombinedOutput()
+		s.Require().NoError(err, "app %v failed: %v\nOutput: %s", args, err, string(out))
+	}
+
+	for _, args := range [][]string{
+		{"history", "--limit", "0"},
+		{"history", "--all", "--limit", "2"},
+	} {
+		cmd := exec.Command(s.binPath, args...)
+		out, err := cmd.CombinedOutput()
+		s.Require().Error(err, "app %v should fail", args)
+		s.Contains(string(out), "usage: history")
+	}
+}
