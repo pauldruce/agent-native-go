@@ -126,7 +126,7 @@ jobs:
   build-binaries:
     needs: [plan, pre-build-linux, pre-build-darwin, pre-build-windows]
     if: |
-      always() &&
+      !cancelled() &&
       needs.plan.result == 'success' &&
       needs.plan.outputs.arch_ok == 'true' &&
       needs.plan.outputs.build_binaries == 'true' &&
@@ -151,7 +151,12 @@ jobs:
   # ==========================================
   post-build-linux:
     needs: [plan, build-binaries]
-    if: needs.plan.result == 'success' && needs.plan.outputs.arch_ok == 'true' && needs.plan.outputs.post_build_linux == 'true'
+    if: |
+      !cancelled() &&
+      needs.plan.result == 'success' &&
+      needs.build-binaries.result == 'success' &&
+      needs.plan.outputs.arch_ok == 'true' &&
+      needs.plan.outputs.post_build_linux == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -173,7 +178,12 @@ jobs:
 
   post-build-darwin:
     needs: [plan, build-binaries]
-    if: needs.plan.result == 'success' && needs.plan.outputs.arch_ok == 'true' && needs.plan.outputs.post_build_darwin == 'true'
+    if: |
+      !cancelled() &&
+      needs.plan.result == 'success' &&
+      needs.build-binaries.result == 'success' &&
+      needs.plan.outputs.arch_ok == 'true' &&
+      needs.plan.outputs.post_build_darwin == 'true'
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
@@ -195,7 +205,12 @@ jobs:
 
   post-build-windows:
     needs: [plan, build-binaries]
-    if: needs.plan.result == 'success' && needs.plan.outputs.arch_ok == 'true' && needs.plan.outputs.post_build_windows == 'true'
+    if: |
+      !cancelled() &&
+      needs.plan.result == 'success' &&
+      needs.build-binaries.result == 'success' &&
+      needs.plan.outputs.arch_ok == 'true' &&
+      needs.plan.outputs.post_build_windows == 'true'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
