@@ -78,7 +78,7 @@ func (a *App) Run(args []string) error {
 
 func (a *App) runCalc(args []string) error {
 	if len(args) < 2 {
-		return fmt.Errorf("usage: calc <basic|scientific|matlab|vibe> <args...> or calc <add|mul> <a> <b>")
+		return fmt.Errorf("usage: calc <basic|scientific|matlab|vibe> <args...> or calc <add|mul|div> <a> <b>")
 	}
 
 	firstArg := args[1]
