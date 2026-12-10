@@ -1,6 +1,8 @@
 package system_test
 
 import (
+	"bytes"
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -29,4 +31,56 @@ func (s *SystemTestSuite) TestBinaryUpdateFidelity() {
 	data, err := os.ReadFile(filepath.Join(target, "version.txt"))
 	s.Require().NoError(err)
 	s.Equal("v2.5.0", string(data))
+}
+
+// +ci:spec CALC-007
+func (s *SystemTestSuite) TestBinaryCalcOutputFormatsFidelity() {
+	s.Run("raw output", func() {
+		var stdout, stderr bytes.Buffer
+		cmd := exec.Command(s.binPath, "calc", "-o", "raw", "add", "10", "25")
+		cmd.Stdout = &stdout
+		cmd.Stderr = &stderr
+		s.Require().NoError(cmd.Run(), "stderr: %s", stderr.String())
+		s.Equal("35\n", stdout.String())
+		s.Empty(stderr.String())
+	})
+
+	s.Run("json output", func() {
+		var stdout, stderr bytes.Buffer
+		cmd := exec.Command(s.binPath, "calc", "--output", "json", "basic", "add", "10", "25")
+		cmd.Stdout = &stdout
+		cmd.Stderr = &stderr
+		s.Require().NoError(cmd.Run(), "stderr: %s", stderr.String())
+		s.Empty(stderr.String())
+
+		var got struct {
+			Mode      string `json:"mode"`
+			Operation string `json:"operation"`
+			Result    string `json:"result"`
+		}
+		s.Require().NoError(json.Unmarshal(stdout.Bytes(), &got), "stdout: %s", stdout.String())
+		s.Equal("basic", got.Mode)
+		s.Equal("add", got.Operation)
+		s.Equal("35", got.Result)
+	})
+
+	s.Run("error keeps stdout empty in json mode", func() {
+		var stdout, stderr bytes.Buffer
+		cmd := exec.Command(s.binPath, "calc", "--output", "json", "div", "10", "0")
+		cmd.Stdout = &stdout
+		cmd.Stderr = &stderr
+		s.Require().Error(cmd.Run())
+		s.Empty(stdout.String())
+		s.Contains(stderr.String(), "Error:")
+	})
+
+	s.Run("invalid output format fails with usage error", func() {
+		var stdout, stderr bytes.Buffer
+		cmd := exec.Command(s.binPath, "calc", "--output", "xml", "add", "1", "2")
+		cmd.Stdout = &stdout
+		cmd.Stderr = &stderr
+		s.Require().Error(cmd.Run())
+		s.Empty(stdout.String())
+		s.Contains(stderr.String(), "invalid output format")
+	})
 }
