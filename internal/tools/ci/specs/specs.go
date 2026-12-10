@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io/fs"
-	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -16,11 +15,16 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-const maxSpecLines = 250
+const (
+	maxSpecLines = 250
+	maxSpecIDLen = 40
+)
 
 var (
-	specIDRe      = regexp.MustCompile(`\[([A-Z][A-Z0-9]+-\d+)\]`)
-	archiveLinkRe = regexp.MustCompile(`\]\([^)]*eps/archive/[^)]*\)`)
+	specIDRe       = regexp.MustCompile(`\[([A-Z][A-Z0-9]+(?:-[A-Z0-9]+)+|[a-z][a-z0-9]*(?:\.[a-z0-9]+)+)\]`)
+	ticketEPNameRe = regexp.MustCompile(`^[a-z][a-z0-9]{1,9}-[0-9]+-[a-z0-9]+(?:-[a-z0-9]+)*\.md$`)
+	dateEPNameRe   = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}-[a-z0-9]+(?:-[a-z0-9]+)*\.md$`)
+	archiveLinkRe  = regexp.MustCompile(`\]\([^)]*eps/archive/[^)]*\)`)
 )
 
 // Diagnostic describes a single spec or EP lifecycle violation.
@@ -217,6 +221,7 @@ func Check(root string) *CheckReport {
 	}
 
 	specReqs := make(map[string]bool)
+	specReqOwner := make(map[string]string)
 	for _, s := range specs {
 		ignoreSize := checkSpecIgnores(s.rel, s.content, add)
 		if !ignoreSize && s.lines > maxSpecLines {
@@ -229,7 +234,21 @@ func Check(root string) *CheckReport {
 				fmt.Sprintf("living spec %s links into docs/eps/archive/", s.rel),
 				"Remove archive links from living specs so historical EPs stay quarantined.")
 		}
-		maps.Copy(specReqs, s.reqs)
+		for id, planned := range s.reqs {
+			if len(id) > maxSpecIDLen {
+				add("SPEC_ID_TOO_LONG", id,
+					fmt.Sprintf("requirement [%s] in %s is %d chars (max %d)", id, s.rel, len(id), maxSpecIDLen),
+					fmt.Sprintf("Shorten the requirement slug to at most %d characters.", maxSpecIDLen))
+			}
+			if prev, exists := specReqOwner[id]; exists {
+				add("DUPLICATE_SPEC_ID", id,
+					fmt.Sprintf("requirement [%s] is defined in multiple living specs (%s and %s)", id, prev, s.rel),
+					"Use globally unique requirement IDs across all docs/specs/*.md files.")
+				continue
+			}
+			specReqOwner[id] = s.rel
+			specReqs[id] = planned
+		}
 	}
 
 	activeEPReqs := checkEPDocs(root, eps, specReqs, add)
@@ -279,9 +298,28 @@ func checkSpecIgnores(rel, content string, add func(code, subject, msg, hint str
 	return ignoreSize
 }
 
+func isValidEPFilename(name string, inArchive bool) bool {
+	if dateEPNameRe.MatchString(name) {
+		return true
+	}
+	if ticketEPNameRe.MatchString(name) {
+		if !inArchive && strings.HasPrefix(name, "ep-") {
+			return false
+		}
+		return true
+	}
+	return false
+}
+
 func checkEPDocs(root string, eps []parsedEPDoc, specReqs map[string]bool, add func(code, subject, msg, hint string)) map[string]bool {
 	activeEPReqs := make(map[string]bool)
+	activeEPReqOwner := make(map[string]string)
 	for _, ep := range eps {
+		if !isValidEPFilename(filepath.Base(ep.rel), ep.inArchive) {
+			add("EP_FILENAME", ep.rel,
+				fmt.Sprintf("EP filename %q does not match collision-free naming (<prefix>-<number>-<slug>.md or YYYY-MM-DD-<slug>.md)", filepath.Base(ep.rel)),
+				"Rename to <prefix>-<number>-<slug>.md (e.g. gh-2-history-limit.md, eng-142-history-limit.md) or YYYY-MM-DD-<slug>.md (e.g. 2026-12-10-history-limit.md).")
+		}
 		if !ep.hasFM || ep.fm.ID == "" {
 			add("EP_LIFECYCLE", ep.rel, fmt.Sprintf("EP %s is missing YAML frontmatter (id, status, target_spec)", ep.rel), "Add leading `---` YAML frontmatter with id, status, and target_spec.")
 			continue
@@ -307,11 +345,22 @@ func checkEPDocs(root string, eps []parsedEPDoc, specReqs map[string]bool, add f
 				add("EP_LIFECYCLE", ep.rel, fmt.Sprintf("active EP %s references missing target_spec %q", ep.rel, target), fmt.Sprintf("Create %s or fix target_spec in %s.", target, ep.rel))
 			}
 			for _, id := range ep.reqIDs {
+				if len(id) > maxSpecIDLen {
+					add("SPEC_ID_TOO_LONG", id,
+						fmt.Sprintf("requirement [%s] in %s is %d chars (max %d)", id, ep.rel, len(id), maxSpecIDLen),
+						fmt.Sprintf("Shorten the requirement slug to at most %d characters.", maxSpecIDLen))
+				}
 				if _, exists := specReqs[id]; exists {
 					add("DUPLICATE_SPEC_ID", id,
 						fmt.Sprintf("requirement [%s] exists in both active EP %s and docs/specs/", id, ep.rel),
 						fmt.Sprintf("Finish folding %s into docs/specs/ and archive it with status: folded.", ep.rel))
 				}
+				if prev, exists := activeEPReqOwner[id]; exists {
+					add("DUPLICATE_SPEC_ID", id,
+						fmt.Sprintf("requirement [%s] is defined in multiple active EPs (%s and %s)", id, prev, ep.rel),
+						"Use globally unique requirement IDs across active EPs.")
+				}
+				activeEPReqOwner[id] = ep.rel
 				activeEPReqs[id] = true
 			}
 		}
@@ -434,13 +483,16 @@ func collectTestSpecRefs(root string) (map[string][]string, error) {
 func extractSpecReqs(content string) map[string]bool {
 	reqs := make(map[string]bool)
 	for line := range strings.SplitSeq(content, "\n") {
-		matches := specIDRe.FindAllStringSubmatch(line, -1)
+		matches := specIDRe.FindAllStringSubmatchIndex(line, -1)
 		if len(matches) == 0 {
 			continue
 		}
 		planned := strings.Contains(strings.ToLower(line), "(planned)")
 		for _, m := range matches {
-			reqs[m[1]] = planned
+			if m[1] < len(line) && line[m[1]] == '(' {
+				continue
+			}
+			reqs[line[m[2]:m[3]]] = planned
 		}
 	}
 	return reqs

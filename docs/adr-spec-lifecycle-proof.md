@@ -60,7 +60,7 @@ Toggling any `Guard*` / `GUARD_*` flag to false in the models admits a 1-step sl
 
 ## Conventions
 
-- **Living specs**: `docs/specs/<domain>.md`, `<= 250` lines (override: `<!-- +ci:ignore SPEC_SIZE // <reason> -->`), requirements written as `[PREFIX-NNN] ...` (append `(planned)` if not yet implemented).
-- **EPs**: `docs/eps/ep-NNN-<slug>.md` with leading YAML frontmatter (`id`, `status: draft|active|folded|rejected`, `target_spec`). When `folded` or `rejected`, move to `docs/eps/archive/`.
+- **Living specs**: `docs/specs/<domain>.md`, `<= 250` lines (override: `<!-- +ci:ignore SPEC_SIZE // <reason> -->`), requirements written as `[PREFIX-SEMANTIC-SLUG]` or `[domain.feature.slug]` (max 40 chars, globally unique across all living specs and active EPs; legacy `[PREFIX-NNN]` IDs remain valid; append `(planned)` if not yet implemented).
+- **EPs**: Collision-free filenames under `docs/eps/` — either ticket-keyed `<prefix>-<number>-<slug>.md` (e.g. `gh-2-history-limit.md`, `eng-142-history-limit.md`) or date-keyed `YYYY-MM-DD-<slug>.md` (e.g. `2026-12-10-history-limit.md`) for ticketless spikes/drafts — with leading YAML frontmatter (`id`, `status: draft|active|folded|rejected`, `target_spec`). When `folded` or `rejected`, move to `docs/eps/archive/`.
 - **Test links**: Add `// +ci:spec <REQ-ID>` above Go test functions verifying that requirement.
 - **Navigation**: Run `mise run spec:map` (`go run ./internal/tools/ci specs map`).
