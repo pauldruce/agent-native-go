@@ -1,12 +1,16 @@
 package app
 
 import (
+	"flag"
 	"fmt"
+	"io"
 	"strconv"
 	"strings"
 
 	"github.com/pauldruce/agent-native-go/internal/entities"
 )
+
+const defaultHistoryLimit = 5
 
 type Calculator interface {
 	Calculate(mode entities.CalcMode, opOrExpr string, operands ...int) (string, error)
@@ -53,7 +57,7 @@ func NewApp(
 func (a *App) Run(args []string) error {
 	if len(args) == 0 {
 		a.disp.ShowMessage(fmt.Sprintf("App Version: %s", a.version))
-		a.disp.ShowMessage("Commands: calc <basic|scientific|matlab|vibe> <args...>, history, update <staged> <target> <ver>, version")
+		a.disp.ShowMessage("Commands: calc <basic|scientific|matlab|vibe> <args...>, history [--limit <n>|--all], update <staged> <target> <ver>, version")
 		return nil
 	}
 
@@ -66,7 +70,7 @@ func (a *App) Run(args []string) error {
 		return a.runCalc(args)
 
 	case "history":
-		return a.runHistory()
+		return a.runHistory(args[1:])
 
 	case "update":
 		return a.runUpdate(args)
@@ -163,8 +167,41 @@ func (a *App) runCalc(args []string) error {
 	return nil
 }
 
-func (a *App) runHistory() error {
-	records, err := a.store.GetRecent(5)
+func (a *App) runHistory(args []string) error {
+	fs := flag.NewFlagSet("history", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+
+	var (
+		limit int
+		all   bool
+	)
+	fs.IntVar(&limit, "limit", defaultHistoryLimit, "maximum number of recent entries to show")
+	fs.BoolVar(&all, "all", false, "show all history entries")
+
+	if err := fs.Parse(args); err != nil {
+		return fmt.Errorf("usage: history [--limit <n>|--all]: %w", err)
+	}
+	if fs.NArg() > 0 {
+		return fmt.Errorf("usage: history [--limit <n>|--all]: unexpected argument %q", fs.Arg(0))
+	}
+
+	limitSet := false
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "limit" {
+			limitSet = true
+		}
+	})
+	if all && limitSet {
+		return fmt.Errorf("usage: history [--limit <n>|--all]: cannot combine --limit and --all")
+	}
+	if limitSet && limit <= 0 {
+		return fmt.Errorf("usage: history [--limit <n>|--all]: --limit must be greater than 0")
+	}
+	if all {
+		limit = 0
+	}
+
+	records, err := a.store.GetRecent(limit)
 	if err != nil {
 		return fmt.Errorf("failed to fetch history: %w", err)
 	}

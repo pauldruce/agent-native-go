@@ -25,6 +25,7 @@
 - [CALC-004] Vibe (LLM) calculation mode routes natural-language prompts to the default backend (`agy`) or an explicitly prefixed backend (`claude:` / `agy:`), surfacing execution errors.
 - [CALC-005] CLI `calc` routing supports explicit mode subcommands (`calc <basic|scientific|matlab|vibe> ...`) and shorthand basic operations (`calc <add|mul|div> <a> <b>`), returning clear usage or unknown-mode errors on invalid arguments.
 - [CALC-006] Result display and history recording print `[Result] <value>` on success; integer results are saved to history (propagating save errors), while non-integer outputs display without failing history persistence.
+- [HIST-001] `app history` displays up to the 5 most recent records by default (formatted as `[<i>] <operation> = <result>`), supports `--limit <N>` (`N > 0`) and `--all` (`GetRecent(0)`), propagates storage errors, and fails closed on invalid flags, non-positive `--limit`, conflicting `--limit`/`--all`, or unexpected positional arguments.
 
 ## Functional Design
 
@@ -37,6 +38,7 @@
 | `calc scientific <pow> <a> <b>` | `scientific` | Operation + 2 integer operands |
 | `calc matlab "<expression>"` | `matlab` | Expression string joined from remaining args |
 | `calc vibe [claude\|agy] "<prompt>"` | `vibe` | Optional backend prefix + prompt text |
+| `history [--limit <n>\|--all]` | `history` | Optional entry limit (`> 0`, default `5`) or `--all` |
 
 ### Dispatch & Error Flow
 
