@@ -10,7 +10,7 @@ GOLANGCI_LINT_CACHE = "{{config_root}}/.private/golangci-lint"
 d2 = "0.9.0"
 golangci-lint = "2.9.0"
 "go:golang.org/x/tools/gopls" = "0.23.0"
-"github:fizzbee-io/fizzbee" = "0.5.4"
+"github:fizzbee-io/fizzbee" = { version = "0.5.4", os = ["linux", "macos"] }
 "npm:@informalsystems/quint" = "0.35.0"
 
 # -----------------------------------------------------------------------------
