@@ -24,31 +24,34 @@
 - [CALC-003] MATLAB calculation mode delegates expressions to an isolated external CLI client and surfaces binary or execution errors without silent fallback.
 - [CALC-004] Vibe (LLM) calculation mode routes natural-language prompts to the default backend (`agy`) or an explicitly prefixed backend (`claude:` / `agy:`), surfacing execution errors.
 - [CALC-005] CLI `calc` routing supports explicit mode subcommands (`calc <basic|scientific|matlab|vibe> ...`) and shorthand basic operations (`calc <add|mul|div> <a> <b>`), returning clear usage or unknown-mode errors on invalid arguments.
-- [CALC-006] Result display and history recording print `[Result] <value>` on success; integer results are saved to history (propagating save errors), while non-integer outputs display without failing history persistence.
+- [CALC-006] Result display and history recording print `[Result] <value>` on success (default `text` format); integer results are saved to history (propagating save errors), while non-integer outputs display without failing history persistence.
+- [CALC-007] `app calc` accepts an optional leading `--output`/`-o` flag (`text` default, `raw`, or `json`), emitting `[Result] <value>` for `text`, `<value>` for `raw`, and a JSON object (`mode`, `operation`, `result`) for `json`; invalid format values fail with a usage error before calculation, and errors exit non-zero on stderr without emitting stdout.
 
 ## Functional Design
 
 ### Command Grammar
 
+All `calc` invocations accept an optional leading `--output|-o <text|raw|json>` flag before `<mode|op>` (flag parsing stops at the first positional argument so backend expressions/prompts never collide with flags).
+
 | Invocation | Mode | Arguments |
 | :--- | :--- | :--- |
-| `calc basic <add\|mul\|div> <a> <b>` | `basic` | Operation + 2 integer operands |
-| `calc <add\|mul\|div> <a> <b>` | `basic` | Shorthand operation + 2 integer operands |
-| `calc scientific <pow> <a> <b>` | `scientific` | Operation + 2 integer operands |
-| `calc matlab "<expression>"` | `matlab` | Expression string joined from remaining args |
-| `calc vibe [claude\|agy] "<prompt>"` | `vibe` | Optional backend prefix + prompt text |
+| `calc [--output\|-o <fmt>] basic <add\|mul\|div> <a> <b>` | `basic` | Operation + 2 integer operands |
+| `calc [--output\|-o <fmt>] <add\|mul\|div> <a> <b>` | `basic` | Shorthand operation + 2 integer operands |
+| `calc [--output\|-o <fmt>] scientific <pow> <a> <b>` | `scientific` | Operation + 2 integer operands |
+| `calc [--output\|-o <fmt>] matlab "<expression>"` | `matlab` | Expression string joined from remaining args |
+| `calc [--output\|-o <fmt>] vibe [claude\|agy] "<prompt>"` | `vibe` | Optional backend prefix + prompt text |
 
 ### Dispatch & Error Flow
 
 ```text
-args ─▶ parse mode & operands ─(invalid)─▶ usage / unknown-mode error
+args ─▶ parse leading --output|-o & mode/operands ─(invalid)─▶ usage / format / unknown-mode error
           │
           ▼ (valid)
      Calculator.Calculate(mode, opOrExpr, operands...)
           │
-          ├─(err != nil)──▶ return backend error (skip history & display)
+          ├─(err != nil)──▶ return backend error (skip history & display; stderr only)
           └─(resStr)──────▶ if strconv.Atoi(resStr) succeeds ─▶ HistoryStore.Save(...)
-                             └─▶ Displayer.ShowMessage("[Result] " + resStr)
+                             └─▶ Displayer.ShowMessage(format(text|raw|json, mode, opOrExpr, resStr))
 ```
 
 ### External Backend Isolation Contract
