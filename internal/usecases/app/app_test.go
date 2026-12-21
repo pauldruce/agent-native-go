@@ -153,7 +153,7 @@ func TestApp_ValidationErrors(t *testing.T) {
 		wantErr string
 	}{
 		{"unknown command", []string{"bogus"}, "unknown command"},
-		{"calc missing mode", []string{"calc"}, "usage: calc"},
+		{"calc missing mode", []string{"calc"}, "usage: calc [--output|-o <text|raw|json>] <basic|scientific|matlab|vibe> <args...> or calc <add|mul|div> <a> <b>"},
 		{"calc unknown mode", []string{"calc", "quantum"}, "unknown calc mode"},
 		{"basic missing args", []string{"calc", "basic", "add", "1"}, "usage: calc basic"},
 		{"basic invalid operand a", []string{"calc", "basic", "add", "x", "2"}, "invalid operand a"},
