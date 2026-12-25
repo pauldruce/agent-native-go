@@ -25,7 +25,13 @@ func TestMemoryStore(t *testing.T) {
 	}
 
 	all, err := s.GetRecent(10)
-	if err != nil || len(all) != 2 {
-		t.Fatalf("GetRecent(10) failed: (%v, %v)", all, err)
+	require.NoError(t, err)
+	require.Len(t, all, 2)
+
+	unlimited, err := s.GetRecent(0)
+	require.NoError(t, err)
+	require.Len(t, unlimited, 2)
+	if unlimited[0].Operation != "add" || unlimited[1].Operation != "mul" {
+		t.Errorf("unexpected records from GetRecent(0): %+v", unlimited)
 	}
 }
