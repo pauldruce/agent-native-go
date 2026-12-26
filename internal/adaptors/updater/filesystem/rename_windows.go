@@ -30,7 +30,7 @@ func replaceDirectory(sourceDir, targetDir string) error {
 	if err := moveDirWithRetry(sourceDir, targetDir); err != nil {
 		if hadTarget {
 			if rbErr := moveDirWithRetry(backupDir, targetDir); rbErr != nil {
-				return fmt.Errorf("move source failed (%w); rollback also failed (%v)", err, rbErr)
+				return fmt.Errorf("move source failed (%w); rollback also failed (%w)", err, rbErr)
 			}
 		}
 		return err
@@ -67,7 +67,7 @@ func moveDirWithRetry(src, dst string) error {
 		}
 
 		lastErr = err
-		if err == windows.ERROR_ACCESS_DENIED || err == windows.ERROR_SHARING_VIOLATION {
+		if errors.Is(err, windows.ERROR_ACCESS_DENIED) || errors.Is(err, windows.ERROR_SHARING_VIOLATION) {
 			time.Sleep(time.Duration(20*(1<<i)) * time.Millisecond)
 			continue
 		}

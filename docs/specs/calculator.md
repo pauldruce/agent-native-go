@@ -26,6 +26,7 @@
 - [CALC-005] CLI `calc` routing supports explicit mode subcommands (`calc <basic|scientific|matlab|vibe> ...`) and shorthand basic operations (`calc <add|mul|div> <a> <b>`), returning clear usage or unknown-mode errors on invalid arguments.
 - [CALC-006] Result display and history recording print `[Result] <value>` on success (default `text` format); integer results are saved to history (propagating save errors), while non-integer outputs display without failing history persistence.
 - [CALC-007] `app calc` accepts an optional leading `--output`/`-o` flag (`text` default, `raw`, or `json`), emitting `[Result] <value>` for `text`, `<value>` for `raw`, and a JSON object (`mode`, `operation`, `result`) for `json`; invalid format values fail with a usage error before calculation, and errors exit non-zero on stderr without emitting stdout.
+- [HIST-001] `app history` displays up to the 5 most recent records by default (formatted as `[<i>] <operation> = <result>`), supports `--limit <N>` (`N > 0`) and `--all` (`GetRecent(0)`), propagates storage errors, and fails closed on invalid flags, non-positive `--limit`, conflicting `--limit`/`--all`, or unexpected positional arguments.
 
 ## Functional Design
 
@@ -40,6 +41,7 @@ All `calc` invocations accept an optional leading `--output|-o <text|raw|json>` 
 | `calc [--output\|-o <fmt>] scientific <pow> <a> <b>` | `scientific` | Operation + 2 integer operands |
 | `calc [--output\|-o <fmt>] matlab "<expression>"` | `matlab` | Expression string joined from remaining args |
 | `calc [--output\|-o <fmt>] vibe [claude\|agy] "<prompt>"` | `vibe` | Optional backend prefix + prompt text |
+| `history [--limit <n>\|--all]` | `history` | Optional entry limit (`> 0`, default `5`) or `--all` |
 
 ### Dispatch & Error Flow
 
