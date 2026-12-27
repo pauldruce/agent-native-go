@@ -22,9 +22,23 @@ func extractMarkedScript(t *testing.T, doc, beginMarker, endMarker string) strin
 	require.True(t, foundEnd, "missing %s marker", endMarker)
 
 	lines := strings.Split(strings.Trim(body, "\n"), "\n")
-	var out []string
+	minIndent := -1
 	for _, line := range lines {
-		out = append(out, strings.TrimSpace(line))
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		indent := len(line) - len(strings.TrimLeft(line, " "))
+		if minIndent < 0 || indent < minIndent {
+			minIndent = indent
+		}
+	}
+	prefix := ""
+	if minIndent > 0 {
+		prefix = strings.Repeat(" ", minIndent)
+	}
+	out := make([]string, 0, len(lines))
+	for _, line := range lines {
+		out = append(out, strings.TrimPrefix(line, prefix))
 	}
 	return strings.Join(out, "\n")
 }
@@ -218,7 +232,9 @@ func TestPRHousekeeping_CleanupStaleDraftsScript(t *testing.T) {
 	require.NoError(t, err)
 	script := extractMarkedScript(t, string(raw), "# BEGIN_CLEANUP_STALE_DRAFTS_SCRIPT", "# END_CLEANUP_STALE_DRAFTS_SCRIPT")
 
-	// Reference NOW_EPOCH: 2026-12-27T10:00:00Z = 1798365600 (48h cutoff = 2026-12-25T10:00:00Z).
+	// Reference NOW_EPOCH: 2026-12-27T10:00:00Z = 1798365600
+	// - 48h warn cutoff:  2026-12-25T10:00:00Z
+	// - 96h close cutoff: 2026-12-23T10:00:00Z
 	const nowEpoch = "1798365600"
 
 	setupFakeGH := func(t *testing.T) (string, string) {
@@ -229,13 +245,15 @@ func TestPRHousekeeping_CleanupStaleDraftsScript(t *testing.T) {
 		logFile := filepath.Join(tmp, "gh_cleanup.log")
 
 		// PR matrix:
-		// #10: draft, labeled keep-open, 5 days old -> SKIP (label)
-		// #11: draft, touches only docs/eps/gh-11-foo.md, 5 days old -> SKIP (EP review)
-		// #12: draft, 0 changed files ([]), 4 days old, no comments -> CLOSE (no vacuous-truth exemption!)
-		// #13: draft, code file, 4 days old commit, but fresh issue comment 2h ago -> SKIP (active comment)
-		// #14: draft, code file, 4 days old commit/comments, fresh updated_at 1m ago -> CLOSE (updated_at ignored)
-		// #15: draft in list, 4 days old, but marked ready (draft: false) on re-fetch -> SKIP (race guard)
-		// #16: non-draft -> SKIP
+		// #10: draft, labeled keep-open, 6d old -> SKIP (exempt via label)
+		// #11: draft, touches only docs/eps/gh-11-example.md, 6d old -> SKIP (exempt via EP review)
+		// #12: draft, 0 changed files ([]), ~72h old (2026-12-24T09:00:00Z), unwarned -> WARN (no vacuous-truth exemption)
+		// #13: draft, code file, ~72h old, already warned 24h ago -> SKIP (no duplicate warning before 96h)
+		// #14: draft, code file, ~129h old (2026-12-22T01:00:00Z), warned 47h ago (cron jitter <48h, >=24h), fresh updated_at -> CLOSE
+		// #15: draft, code file, ~129h old commit, warned 47h ago, human comment 2h ago -> SKIP (active human comment reset clock)
+		// #16: draft, code file, ~129h old, NEVER warned yet -> WARN first (no surprise close without warning)
+		// #17: draft in list, ~129h old, warned 47h ago, marked ready (draft: false) on re-fetch -> SKIP (race guard)
+		// #18: non-draft -> SKIP
 		fakeGH := `#!/usr/bin/env bash
 set -euo pipefail
 printf '%s\n' "$*" >> "` + logFile + `"
@@ -259,11 +277,13 @@ case "${method} ${endpoint}" in
 [
   {"number":10,"draft":true,"created_at":"2026-12-20T00:00:00Z","updated_at":"2026-12-20T00:00:00Z","labels":[{"name":"keep-open"}]},
   {"number":11,"draft":true,"created_at":"2026-12-20T00:00:00Z","updated_at":"2026-12-20T00:00:00Z","labels":[]},
-  {"number":12,"draft":true,"created_at":"2026-12-22T00:00:00Z","updated_at":"2026-12-22T00:00:00Z","labels":[]},
-  {"number":13,"draft":true,"created_at":"2026-12-22T00:00:00Z","updated_at":"2026-12-27T08:00:00Z","labels":[]},
+  {"number":12,"draft":true,"created_at":"2026-12-24T09:00:00Z","updated_at":"2026-12-24T09:00:00Z","labels":[]},
+  {"number":13,"draft":true,"created_at":"2026-12-24T09:00:00Z","updated_at":"2026-12-26T10:00:00Z","labels":[]},
   {"number":14,"draft":true,"created_at":"2026-12-22T00:00:00Z","updated_at":"2026-12-27T09:59:00Z","labels":[]},
-  {"number":15,"draft":true,"created_at":"2026-12-22T00:00:00Z","updated_at":"2026-12-22T00:00:00Z","labels":[]},
-  {"number":16,"draft":false,"created_at":"2026-12-20T00:00:00Z","updated_at":"2026-12-20T00:00:00Z","labels":[]}
+  {"number":15,"draft":true,"created_at":"2026-12-22T00:00:00Z","updated_at":"2026-12-27T08:00:00Z","labels":[]},
+  {"number":16,"draft":true,"created_at":"2026-12-22T00:00:00Z","updated_at":"2026-12-22T00:00:00Z","labels":[]},
+  {"number":17,"draft":true,"created_at":"2026-12-22T00:00:00Z","updated_at":"2026-12-22T00:00:00Z","labels":[]},
+  {"number":18,"draft":false,"created_at":"2026-12-20T00:00:00Z","updated_at":"2026-12-20T00:00:00Z","labels":[]}
 ]
 JSON
     ;;
@@ -273,14 +293,23 @@ JSON
   "GET repos/owner/repo/pulls/12/files?per_page=100")
     printf '%s\n' '[]'
     ;;
-  "GET repos/owner/repo/pulls/13/files?per_page=100"|"GET repos/owner/repo/pulls/14/files?per_page=100"|"GET repos/owner/repo/pulls/15/files?per_page=100")
+  "GET repos/owner/repo/pulls/"*"/files?per_page=100")
     printf '%s\n' '[{"filename":"internal/usecases/app/app.go"}]'
+    ;;
+  "GET repos/owner/repo/pulls/12/commits?per_page=100"|"GET repos/owner/repo/pulls/13/commits?per_page=100")
+    printf '%s\n' '[{"commit":{"author":{"date":"2026-12-24T09:00:00Z"},"committer":{"date":"2026-12-24T09:00:00Z"}}}]'
     ;;
   "GET repos/owner/repo/pulls/"*"/commits?per_page=100")
     printf '%s\n' '[{"commit":{"author":{"date":"2026-12-22T01:00:00Z"},"committer":{"date":"2026-12-22T01:00:00Z"}}}]'
     ;;
   "GET repos/owner/repo/issues/13/comments?per_page=100")
-    printf '%s\n' '[{"created_at":"2026-12-27T08:00:00Z","updated_at":"2026-12-27T08:00:00Z"}]'
+    printf '%s\n' '[{"body":"<!-- pr-housekeeping:stale-draft-warning -->\nWarning","created_at":"2026-12-26T10:00:00Z","updated_at":"2026-12-26T10:00:00Z"}]'
+    ;;
+  "GET repos/owner/repo/issues/14/comments?per_page=100"|"GET repos/owner/repo/issues/17/comments?per_page=100")
+    printf '%s\n' '[{"body":"<!-- pr-housekeeping:stale-draft-warning -->\nWarning","created_at":"2026-12-25T11:00:00Z","updated_at":"2026-12-25T11:00:00Z"}]'
+    ;;
+  "GET repos/owner/repo/issues/15/comments?per_page=100")
+    printf '%s\n' '[{"body":"<!-- pr-housekeeping:stale-draft-warning -->\nWarning","created_at":"2026-12-25T11:00:00Z","updated_at":"2026-12-25T11:00:00Z"},{"body":"Still working on this","created_at":"2026-12-27T08:00:00Z","updated_at":"2026-12-27T08:00:00Z"}]'
     ;;
   "GET repos/owner/repo/issues/"*"/comments?per_page=100")
     printf '%s\n' '[]'
@@ -291,17 +320,17 @@ JSON
   "GET repos/owner/repo/pulls/"*"/comments?per_page=100")
     printf '%s\n' '[]'
     ;;
-  "GET repos/owner/repo/pulls/12"|"GET repos/owner/repo/pulls/14")
+  "GET repos/owner/repo/pulls/12"|"GET repos/owner/repo/pulls/14"|"GET repos/owner/repo/pulls/16")
     printf '%s\n' '{"state":"open","draft":true}'
     ;;
-  "GET repos/owner/repo/pulls/15")
+  "GET repos/owner/repo/pulls/17")
     printf '%s\n' '{"state":"open","draft":false}'
     ;;
-  "PATCH repos/owner/repo/pulls/12"|"PATCH repos/owner/repo/pulls/14")
+  "PATCH repos/owner/repo/pulls/14")
     [ "$include_headers" -eq 1 ] && printf 'HTTP/2.0 200 OK\r\n\r\n'
     printf '%s\n' '{"state":"closed"}'
     ;;
-  "POST repos/owner/repo/issues/12/comments"|"POST repos/owner/repo/issues/14/comments")
+  "POST repos/owner/repo/issues/12/comments"|"POST repos/owner/repo/issues/14/comments"|"POST repos/owner/repo/issues/16/comments")
     printf '%s\n' '{"id":1}'
     ;;
   *)
@@ -322,23 +351,27 @@ esac
 			"REPO=owner/repo",
 			"GH_TOKEN=fake-token",
 			"DRY_RUN="+dryRun,
-			"INACTIVITY_HOURS=48",
+			"WARN_HOURS=48",
+			"CLOSE_HOURS=96",
+			"MIN_WARN_GRACE_HOURS=24",
 			"NOW_EPOCH="+nowEpoch,
 		)
 		out, runErr := cmd.CombinedOutput()
 		return string(out), runErr
 	}
 
-	t.Run("DryRunIdentifiesOnlyStaleNonExemptDraftsWithoutMutating", func(t *testing.T) {
+	t.Run("DryRunPreviewsWarningsAndClosuresWithoutMutating", func(t *testing.T) {
 		binDir, logFile := setupFakeGH(t)
 		out, runErr := runCleanup(binDir, "true")
 		require.NoError(t, runErr, "cleanup dry_run output:\n%s", out)
 
 		assert.Contains(t, out, "Skipping Draft PR #10: exempt via label 'keep-open'.")
 		assert.Contains(t, out, "Skipping Draft PR #11: touches only docs/eps/")
-		assert.Contains(t, out, "[DRY RUN] Would close stale Draft PR #12")
-		assert.Contains(t, out, "Draft PR #13 is active")
+		assert.Contains(t, out, "[DRY RUN] Would warn stale Draft PR #12")
+		assert.Contains(t, out, "Draft PR #13 was already warned")
 		assert.Contains(t, out, "[DRY RUN] Would close stale Draft PR #14")
+		assert.Contains(t, out, "Draft PR #15 is active")
+		assert.Contains(t, out, "[DRY RUN] Would warn stale Draft PR #16")
 
 		callsBytes, readErr := os.ReadFile(logFile)
 		require.NoError(t, readErr)
@@ -346,29 +379,40 @@ esac
 		assert.NotContains(t, string(callsBytes), "-X POST")
 	})
 
-	t.Run("ClosesStaleDraftsCommentsAndHonorsExemptionsAndRaceCheck", func(t *testing.T) {
+	t.Run("WarnsAt48hClosesAt96hAfterWarningAndHonorsActivityResetsExemptionsAndRaces", func(t *testing.T) {
 		binDir, logFile := setupFakeGH(t)
 		out, runErr := runCleanup(binDir, "false")
 		require.NoError(t, runErr, "cleanup output:\n%s", out)
 
 		assert.Contains(t, out, "Skipping Draft PR #10: exempt via label 'keep-open'.")
 		assert.Contains(t, out, "Skipping Draft PR #11: touches only docs/eps/")
-		assert.Contains(t, out, "Closed stale Draft PR #12")
-		assert.Contains(t, out, "Draft PR #13 is active")
+		assert.Contains(t, out, "Posted inactivity warning on Draft PR #12")
+		assert.Contains(t, out, "Draft PR #13 was already warned")
 		assert.Contains(t, out, "Closed stale Draft PR #14")
-		assert.Contains(t, out, "Skipping PR #15: no longer an open Draft PR.")
+		assert.Contains(t, out, "Draft PR #15 is active")
+		assert.Contains(t, out, "Posted inactivity warning on Draft PR #16")
+		assert.Contains(t, out, "Skipping PR #17: no longer an open Draft PR.")
 
 		callsBytes, readErr := os.ReadFile(logFile)
 		require.NoError(t, readErr)
 		calls := string(callsBytes)
-		assert.Contains(t, calls, "-X PATCH repos/owner/repo/pulls/12")
+
 		assert.Contains(t, calls, "-X POST repos/owner/repo/issues/12/comments")
+		assert.NotContains(t, calls, "-X PATCH repos/owner/repo/pulls/12")
+
 		assert.Contains(t, calls, "-X PATCH repos/owner/repo/pulls/14")
 		assert.Contains(t, calls, "-X POST repos/owner/repo/issues/14/comments")
+
+		assert.Contains(t, calls, "-X POST repos/owner/repo/issues/16/comments")
+		assert.NotContains(t, calls, "-X PATCH repos/owner/repo/pulls/16")
+
 		assert.NotContains(t, calls, "pulls/10")
 		assert.NotContains(t, calls, "PATCH repos/owner/repo/pulls/11")
+		assert.NotContains(t, calls, "POST repos/owner/repo/issues/13/comments")
 		assert.NotContains(t, calls, "PATCH repos/owner/repo/pulls/13")
+		assert.NotContains(t, calls, "POST repos/owner/repo/issues/15/comments")
 		assert.NotContains(t, calls, "PATCH repos/owner/repo/pulls/15")
-		assert.NotContains(t, calls, "pulls/16")
+		assert.NotContains(t, calls, "PATCH repos/owner/repo/pulls/17")
+		assert.NotContains(t, calls, "pulls/18")
 	})
 }

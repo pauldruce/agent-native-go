@@ -132,18 +132,25 @@ jobs:
       contents: read
       pull-requests: write
     steps:
-      - name: Close Stale Draft PRs
+      - name: Warn or Close Stale Draft PRs
         env:
           REPO: ${{ github.repository }}
           DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && 'true' || 'false' }}
           GH_TOKEN: ${{ github.token }}
-          INACTIVITY_HOURS: "48"
+          WARN_HOURS: "48"
+          CLOSE_HOURS: "96"
+          MIN_WARN_GRACE_HOURS: "24"
         run: |
           # BEGIN_CLEANUP_STALE_DRAFTS_SCRIPT
           set -euo pipefail
 
+          warn_marker="<!-- pr-housekeeping:stale-draft-warning -->"
+          close_marker="<!-- pr-housekeeping:stale-draft-closed -->"
+
           now_epoch="${NOW_EPOCH:-$(date +%s)}"
-          cutoff_seconds=$((INACTIVITY_HOURS * 3600))
+          warn_cutoff_seconds=$((WARN_HOURS * 3600))
+          close_cutoff_seconds=$((CLOSE_HOURS * 3600))
+          min_warn_grace_seconds=$((MIN_WARN_GRACE_HOURS * 3600))
 
           drafts=$(gh api --paginate "repos/${REPO}/pulls?state=open&per_page=100" \
             | jq -cs 'add // [] | .[] | select(.draft == true) | {number, created_at, labels: [(.labels // [])[].name]}')
@@ -173,8 +180,12 @@ jobs:
 
             commits_ts=$(gh api --paginate "repos/${REPO}/pulls/${number}/commits?per_page=100" \
               | jq -cs 'add // [] | [ .[] | .commit.committer.date, .commit.author.date ]')
-            issue_comments_ts=$(gh api --paginate "repos/${REPO}/issues/${number}/comments?per_page=100" \
-              | jq -cs 'add // [] | [ .[] | .created_at, .updated_at ]')
+            raw_issue_comments=$(gh api --paginate "repos/${REPO}/issues/${number}/comments?per_page=100" \
+              | jq -cs 'add // []')
+            issue_comments_ts=$(printf '%s\n' "$raw_issue_comments" \
+              | jq -c --arg wm "$warn_marker" --arg cm "$close_marker" '[ .[] | select(((.body // "") | contains($wm) or contains($cm)) | not) | .created_at, .updated_at ]')
+            warn_comments_ts=$(printf '%s\n' "$raw_issue_comments" \
+              | jq -c --arg wm "$warn_marker" '[ .[] | select((.body // "") | contains($wm)) | .created_at ]')
             reviews_ts=$(gh api --paginate "repos/${REPO}/pulls/${number}/reviews?per_page=100" \
               | jq -cs 'add // [] | [ .[] | .submitted_at ]')
             review_comments_ts=$(gh api --paginate "repos/${REPO}/pulls/${number}/comments?per_page=100" \
@@ -185,7 +196,8 @@ jobs:
               --argjson c1 "$commits_ts" \
               --argjson c2 "$issue_comments_ts" \
               --argjson c3 "$reviews_ts" \
-              --argjson c4 "$review_comments_ts" '
+              --argjson c4 "$review_comments_ts" \
+              --argjson warns "$warn_comments_ts" '
               def iso_to_epoch:
                 if test("Z$") then
                   sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601
@@ -196,22 +208,79 @@ jobs:
                 else
                   fromdateiso8601
                 end;
-              ([$created] + $c1 + $c2 + $c3 + $c4)
-              | [ .[] | select(type == "string" and length > 0) | {ts: ., epoch: iso_to_epoch} ]
-              | max_by(.epoch)
+              (([$created] + $c1 + $c2 + $c3 + $c4)
+                | [ .[] | select(type == "string" and length > 0) | {ts: ., epoch: iso_to_epoch} ]
+                | max_by(.epoch)) as $last
+              | ($warns
+                | [ .[] | select(type == "string" and length > 0) | iso_to_epoch ]
+                | max // 0) as $warn_epoch
+              | {ts: $last.ts, epoch: $last.epoch, warn_epoch: $warn_epoch}
             ')
 
             last_ts=$(printf '%s\n' "$activity_info" | jq -r '.ts')
             last_epoch=$(printf '%s\n' "$activity_info" | jq -r '.epoch')
+            latest_warn_epoch=$(printf '%s\n' "$activity_info" | jq -r '.warn_epoch')
             idle_seconds=$((now_epoch - last_epoch))
-            if [ "$idle_seconds" -le "$cutoff_seconds" ]; then
-              echo "Draft PR #${number} is active (last activity ${last_ts}, idle $((idle_seconds / 3600))h <= ${INACTIVITY_HOURS}h); skipping."
+
+            if [ "$idle_seconds" -le "$warn_cutoff_seconds" ]; then
+              echo "Draft PR #${number} is active (last activity ${last_ts}, idle $((idle_seconds / 3600))h <= ${WARN_HOURS}h); skipping."
               continue
             fi
 
             idle_hours=$((idle_seconds / 3600))
+            warned_since_activity="false"
+            warn_age_seconds=0
+            if [ "$latest_warn_epoch" -gt "$last_epoch" ]; then
+              warned_since_activity="true"
+              warn_age_seconds=$((now_epoch - latest_warn_epoch))
+            fi
+
+            if [ "$warned_since_activity" = "true" ] && [ "$idle_seconds" -gt "$close_cutoff_seconds" ] && [ "$warn_age_seconds" -ge "$min_warn_grace_seconds" ]; then
+              warn_age_hours=$((warn_age_seconds / 3600))
+              if [ "$DRY_RUN" = "true" ]; then
+                echo "[DRY RUN] Would close stale Draft PR #${number} (last activity ${last_ts}, idle ${idle_hours}h > ${CLOSE_HOURS}h; warned ${warn_age_hours}h ago)."
+                continue
+              fi
+
+              if ! live_pr=$(gh api "repos/${REPO}/pulls/${number}" 2>&1); then
+                echo "::notice::Skipping Draft PR #${number}: unable to re-fetch PR (${live_pr})."
+                continue
+              fi
+              still_open_draft=$(printf '%s\n' "$live_pr" | jq -r '(.state == "open") and (.draft == true)')
+              if [ "$still_open_draft" != "true" ]; then
+                echo "Skipping PR #${number}: no longer an open Draft PR."
+                continue
+              fi
+
+              close_body=$(printf '%s\nClosing this Draft PR automatically after %s hours of inactivity (last commit, comment, or review activity: `%s`, ~%sh ago). Any linked issue is now back in the unblocked `-linked:pr` queue. Reopen this PR when active work resumes, or add the `keep-open` / `ep-review` label to exempt long-running drafts.' "$close_marker" "$CLOSE_HOURS" "$last_ts" "$idle_hours")
+
+              set +e
+              close_resp=$(gh api -i -X PATCH "repos/${REPO}/pulls/${number}" -f state=closed 2>&1)
+              close_rc=$?
+              set -e
+
+              close_code=$(printf '%s\n' "$close_resp" | awk 'NR==1 {print $2}')
+              if [ "$close_rc" -ne 0 ] && [ "$close_code" != "200" ]; then
+                if [ "$close_code" = "404" ] || [ "$close_code" = "422" ]; then
+                  echo "::notice::Skipping Draft PR #${number} (HTTP ${close_code}): concurrently updated or closed."
+                  continue
+                fi
+                echo "::error::Failed to close stale Draft PR #${number} (HTTP ${close_code:-unknown}): ${close_resp}"
+                exit 1
+              fi
+
+              gh api -X POST "repos/${REPO}/issues/${number}/comments" -f body="$close_body" >/dev/null
+              echo "Closed stale Draft PR #${number} (idle ${idle_hours}h, last activity ${last_ts})."
+              continue
+            fi
+
+            if [ "$warned_since_activity" = "true" ]; then
+              echo "Draft PR #${number} was already warned $((warn_age_seconds / 3600))h ago (idle ${idle_hours}h); awaiting activity or ${CLOSE_HOURS}h close threshold."
+              continue
+            fi
+
             if [ "$DRY_RUN" = "true" ]; then
-              echo "[DRY RUN] Would close stale Draft PR #${number} (last activity ${last_ts}, idle ${idle_hours}h > ${INACTIVITY_HOURS}h)."
+              echo "[DRY RUN] Would warn stale Draft PR #${number} (last activity ${last_ts}, idle ${idle_hours}h > ${WARN_HOURS}h)."
               continue
             fi
 
@@ -225,24 +294,9 @@ jobs:
               continue
             fi
 
-            comment_body="Closing this Draft PR automatically after ${INACTIVITY_HOURS} hours of inactivity (last commit, comment, or review activity: \`${last_ts}\`, ~${idle_hours}h ago). Any linked issue is now back in the unblocked \`-linked:pr\` queue. Reopen this PR when active work resumes, or add the \`keep-open\` / \`ep-review\` label to exempt long-running drafts."
+            warn_body=$(printf '%s\nHeads up: this Draft PR has had no commits, comments, or reviews for ~%s hours (last activity: `%s`). It will be closed automatically after %s hours of total inactivity so any linked issue returns to the unblocked `-linked:pr` queue. Push a commit, leave a comment, mark ready for review, or add the `keep-open` / `ep-review` label to keep it open.' "$warn_marker" "$idle_hours" "$last_ts" "$CLOSE_HOURS")
 
-            set +e
-            close_resp=$(gh api -i -X PATCH "repos/${REPO}/pulls/${number}" -f state=closed 2>&1)
-            close_rc=$?
-            set -e
-
-            close_code=$(printf '%s\n' "$close_resp" | awk 'NR==1 {print $2}')
-            if [ "$close_rc" -ne 0 ] && [ "$close_code" != "200" ]; then
-              if [ "$close_code" = "404" ] || [ "$close_code" = "422" ]; then
-                echo "::notice::Skipping Draft PR #${number} (HTTP ${close_code}): concurrently updated or closed."
-                continue
-              fi
-              echo "::error::Failed to close stale Draft PR #${number} (HTTP ${close_code:-unknown}): ${close_resp}"
-              exit 1
-            fi
-
-            gh api -X POST "repos/${REPO}/issues/${number}/comments" -f body="$comment_body" >/dev/null
-            echo "Closed stale Draft PR #${number} (idle ${idle_hours}h, last activity ${last_ts})."
+            gh api -X POST "repos/${REPO}/issues/${number}/comments" -f body="$warn_body" >/dev/null
+            echo "Posted inactivity warning on Draft PR #${number} (idle ${idle_hours}h, last activity ${last_ts})."
           done <<< "$drafts"
           # END_CLEANUP_STALE_DRAFTS_SCRIPT
