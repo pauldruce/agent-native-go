@@ -1,0 +1,248 @@
+name: PR Housekeeping
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Preview candidate PR updates and stale Draft closures without mutating PRs"
+        required: false
+        type: boolean
+        default: true
+      target:
+        description: "Housekeeping job(s) to run"
+        required: false
+        type: choice
+        default: all
+        options:
+          - all
+          - update-prs
+          - cleanup-drafts
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}
+  cancel-in-progress: false
+
+jobs:
+  update-open-prs:
+    name: Auto-Update Open Non-Draft PRs
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.target != 'cleanup-drafts')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Resolve Option A Token Mode
+        id: token-mode
+        env:
+          APP_ID: ${{ vars.PR_HOUSEKEEPING_APP_CLIENT_ID || secrets.PR_HOUSEKEEPING_APP_CLIENT_ID || vars.PR_HOUSEKEEPING_APP_ID || secrets.PR_HOUSEKEEPING_APP_ID }}
+          APP_KEY: ${{ secrets.PR_HOUSEKEEPING_APP_PRIVATE_KEY }}
+          PAT: ${{ secrets.PR_HOUSEKEEPING_TOKEN }}
+        run: |
+          if [ -n "$APP_ID" ] && [ -n "$APP_KEY" ]; then
+            echo "mode=app" >> "$GITHUB_OUTPUT"
+          elif [ -n "$PAT" ]; then
+            echo "mode=pat" >> "$GITHUB_OUTPUT"
+          else
+            echo "mode=missing" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Mint GitHub App Installation Token
+        id: app-token
+        if: steps.token-mode.outputs.mode == 'app'
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.PR_HOUSEKEEPING_APP_CLIENT_ID || secrets.PR_HOUSEKEEPING_APP_CLIENT_ID || vars.PR_HOUSEKEEPING_APP_ID || secrets.PR_HOUSEKEEPING_APP_ID }}
+          private-key: ${{ secrets.PR_HOUSEKEEPING_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: Update Open Non-Draft PRs Behind main
+        env:
+          REPO: ${{ github.repository }}
+          TOKEN_MODE: ${{ steps.token-mode.outputs.mode }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && 'true' || 'false' }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token || secrets.PR_HOUSEKEEPING_TOKEN || github.token }}
+        run: |
+          # BEGIN_UPDATE_OPEN_PRS_SCRIPT
+          set -euo pipefail
+
+          if [ "$DRY_RUN" != "true" ] && [ "$TOKEN_MODE" = "missing" ]; then
+            echo "::error::Option A credentials not configured. Configure PR_HOUSEKEEPING_APP_CLIENT_ID (variable or secret) + PR_HOUSEKEEPING_APP_PRIVATE_KEY (secret) for a GitHub App, or PR_HOUSEKEEPING_TOKEN (repo-scoped fine-grained PAT with Contents: write and Pull requests: write)."
+            exit 1
+          fi
+
+          candidates=$(gh api --paginate "repos/${REPO}/pulls?state=open&base=main&per_page=100" \
+            | jq -cs --arg repo "$REPO" 'add // [] | .[] | select(.draft == false and (.head.repo.full_name == $repo)) | {number, head_ref: .head.ref, head_sha: .head.sha}')
+
+          if [ -z "$candidates" ]; then
+            echo "No open non-draft same-repo PRs targeting main."
+            exit 0
+          fi
+
+          while IFS= read -r pr; do
+            [ -z "$pr" ] && continue
+            number=$(printf '%s\n' "$pr" | jq -r '.number')
+            head_ref=$(printf '%s\n' "$pr" | jq -r '.head_ref')
+            head_sha=$(printf '%s\n' "$pr" | jq -r '.head_sha')
+
+            if ! cmp_json=$(gh api "repos/${REPO}/compare/main...${head_sha}" 2>&1); then
+              echo "::notice::Skipping PR #${number} (${head_ref}): unable to compare main...${head_sha} (${cmp_json})."
+              continue
+            fi
+
+            behind_by=$(printf '%s\n' "$cmp_json" | jq -r '.behind_by // 0')
+            if [ "$behind_by" -le 0 ]; then
+              echo "PR #${number} (${head_ref}) is already up to date with main; skipping."
+              continue
+            fi
+
+            if [ "$DRY_RUN" = "true" ]; then
+              echo "[DRY RUN] Would update PR #${number} (${head_ref}) at ${head_sha} (${behind_by} commit(s) behind main)."
+              continue
+            fi
+
+            set +e
+            resp=$(gh api -i -X PUT "repos/${REPO}/pulls/${number}/update-branch" -f expected_head_sha="$head_sha" 2>&1)
+            rc=$?
+            set -e
+
+            status_code=$(printf '%s\n' "$resp" | awk 'NR==1 {print $2}')
+            if [ "$rc" -eq 0 ] || [ "$status_code" = "202" ] || [ "$status_code" = "200" ]; then
+              echo "Updated PR #${number} (${head_ref}) with latest main (${behind_by} commit(s) behind)."
+            elif [ "$status_code" = "422" ] || [ "$status_code" = "403" ]; then
+              echo "::notice::Skipping PR #${number} (${head_ref}) (HTTP ${status_code}): merge conflict, stale head SHA race, or branch restriction."
+            else
+              echo "::error::Failed to update PR #${number} (${head_ref}) (HTTP ${status_code:-unknown}): ${resp}"
+              exit 1
+            fi
+          done <<< "$candidates"
+          # END_UPDATE_OPEN_PRS_SCRIPT
+
+  cleanup-stale-drafts:
+    name: Clean Up Stale Draft PRs
+    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.target != 'update-prs')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - name: Close Stale Draft PRs
+        env:
+          REPO: ${{ github.repository }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && 'true' || 'false' }}
+          GH_TOKEN: ${{ github.token }}
+          INACTIVITY_HOURS: "48"
+        run: |
+          # BEGIN_CLEANUP_STALE_DRAFTS_SCRIPT
+          set -euo pipefail
+
+          now_epoch="${NOW_EPOCH:-$(date +%s)}"
+          cutoff_seconds=$((INACTIVITY_HOURS * 3600))
+
+          drafts=$(gh api --paginate "repos/${REPO}/pulls?state=open&per_page=100" \
+            | jq -cs 'add // [] | .[] | select(.draft == true) | {number, created_at, labels: [(.labels // [])[].name]}')
+
+          if [ -z "$drafts" ]; then
+            echo "No open Draft PRs found."
+            exit 0
+          fi
+
+          while IFS= read -r pr; do
+            [ -z "$pr" ] && continue
+            number=$(printf '%s\n' "$pr" | jq -r '.number')
+            created_at=$(printf '%s\n' "$pr" | jq -r '.created_at')
+
+            exempt_label=$(printf '%s\n' "$pr" | jq -r '[.labels[] | select(. == "keep-open" or . == "ep-review")] | first // empty')
+            if [ -n "$exempt_label" ]; then
+              echo "Skipping Draft PR #${number}: exempt via label '${exempt_label}'."
+              continue
+            fi
+
+            eps_only=$(gh api --paginate "repos/${REPO}/pulls/${number}/files?per_page=100" \
+              | jq -rs 'add // [] | [.[].filename] | (length > 0) and all(.[]; startswith("docs/eps/"))')
+            if [ "$eps_only" = "true" ]; then
+              echo "Skipping Draft PR #${number}: touches only docs/eps/ (awaiting human EP review)."
+              continue
+            fi
+
+            commits_ts=$(gh api --paginate "repos/${REPO}/pulls/${number}/commits?per_page=100" \
+              | jq -cs 'add // [] | [ .[] | .commit.committer.date, .commit.author.date ]')
+            issue_comments_ts=$(gh api --paginate "repos/${REPO}/issues/${number}/comments?per_page=100" \
+              | jq -cs 'add // [] | [ .[] | .created_at, .updated_at ]')
+            reviews_ts=$(gh api --paginate "repos/${REPO}/pulls/${number}/reviews?per_page=100" \
+              | jq -cs 'add // [] | [ .[] | .submitted_at ]')
+            review_comments_ts=$(gh api --paginate "repos/${REPO}/pulls/${number}/comments?per_page=100" \
+              | jq -cs 'add // [] | [ .[] | .created_at, .updated_at ]')
+
+            activity_info=$(jq -cn \
+              --arg created "$created_at" \
+              --argjson c1 "$commits_ts" \
+              --argjson c2 "$issue_comments_ts" \
+              --argjson c3 "$reviews_ts" \
+              --argjson c4 "$review_comments_ts" '
+              def iso_to_epoch:
+                if test("Z$") then
+                  sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601
+                elif test("[+-][0-9]{2}:[0-9]{2}$") then
+                  capture("^(?<base>.+?)(\\.[0-9]+)?(?<sign>[+-])(?<hh>[0-9]{2}):(?<mm>[0-9]{2})$")
+                  | ((.base + "Z") | fromdateiso8601)
+                    - ((if .sign == "+" then 1 else -1 end) * ((.hh | tonumber) * 3600 + (.mm | tonumber) * 60))
+                else
+                  fromdateiso8601
+                end;
+              ([$created] + $c1 + $c2 + $c3 + $c4)
+              | [ .[] | select(type == "string" and length > 0) | {ts: ., epoch: iso_to_epoch} ]
+              | max_by(.epoch)
+            ')
+
+            last_ts=$(printf '%s\n' "$activity_info" | jq -r '.ts')
+            last_epoch=$(printf '%s\n' "$activity_info" | jq -r '.epoch')
+            idle_seconds=$((now_epoch - last_epoch))
+            if [ "$idle_seconds" -le "$cutoff_seconds" ]; then
+              echo "Draft PR #${number} is active (last activity ${last_ts}, idle $((idle_seconds / 3600))h <= ${INACTIVITY_HOURS}h); skipping."
+              continue
+            fi
+
+            idle_hours=$((idle_seconds / 3600))
+            if [ "$DRY_RUN" = "true" ]; then
+              echo "[DRY RUN] Would close stale Draft PR #${number} (last activity ${last_ts}, idle ${idle_hours}h > ${INACTIVITY_HOURS}h)."
+              continue
+            fi
+
+            if ! live_pr=$(gh api "repos/${REPO}/pulls/${number}" 2>&1); then
+              echo "::notice::Skipping Draft PR #${number}: unable to re-fetch PR (${live_pr})."
+              continue
+            fi
+            still_open_draft=$(printf '%s\n' "$live_pr" | jq -r '(.state == "open") and (.draft == true)')
+            if [ "$still_open_draft" != "true" ]; then
+              echo "Skipping PR #${number}: no longer an open Draft PR."
+              continue
+            fi
+
+            comment_body="Closing this Draft PR automatically after ${INACTIVITY_HOURS} hours of inactivity (last commit, comment, or review activity: \`${last_ts}\`, ~${idle_hours}h ago). Any linked issue is now back in the unblocked \`-linked:pr\` queue. Reopen this PR when active work resumes, or add the \`keep-open\` / \`ep-review\` label to exempt long-running drafts."
+
+            set +e
+            close_resp=$(gh api -i -X PATCH "repos/${REPO}/pulls/${number}" -f state=closed 2>&1)
+            close_rc=$?
+            set -e
+
+            close_code=$(printf '%s\n' "$close_resp" | awk 'NR==1 {print $2}')
+            if [ "$close_rc" -ne 0 ] && [ "$close_code" != "200" ]; then
+              if [ "$close_code" = "404" ] || [ "$close_code" = "422" ]; then
+                echo "::notice::Skipping Draft PR #${number} (HTTP ${close_code}): concurrently updated or closed."
+                continue
+              fi
+              echo "::error::Failed to close stale Draft PR #${number} (HTTP ${close_code:-unknown}): ${close_resp}"
+              exit 1
+            fi
+
+            gh api -X POST "repos/${REPO}/issues/${number}/comments" -f body="$comment_body" >/dev/null
+            echo "Closed stale Draft PR #${number} (idle ${idle_hours}h, last activity ${last_ts})."
+          done <<< "$drafts"
+          # END_CLEANUP_STALE_DRAFTS_SCRIPT
