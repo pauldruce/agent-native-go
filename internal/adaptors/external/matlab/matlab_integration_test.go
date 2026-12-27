@@ -9,6 +9,7 @@ import (
 	"github.com/pauldruce/agent-native-go/internal/dependencies"
 	"github.com/pauldruce/agent-native-go/internal/testutil/requirements"
 
+	"github.com/stretchr/testify/require"
 	"github.com/stretchr/testify/suite"
 )
 
@@ -65,9 +66,7 @@ func (s *MATLABClientTestSuite) TestMatrixMultiplication() {
 // TestMATLABClientIntegration runs the external MATLAB client integration suite across all versions.
 func TestMATLABClientIntegration(t *testing.T) {
 	spec, ok := dependencies.Catalog["matlab"]
-	if !ok {
-		t.Fatalf("matlab not found in dependency catalog")
-	}
+	require.True(t, ok, "matlab not found in dependency catalog")
 
 	for _, ver := range spec.Versions {
 		t.Run(ver, func(t *testing.T) {

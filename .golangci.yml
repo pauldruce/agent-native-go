@@ -8,6 +8,7 @@ linters:
     - durationcheck
     - errorlint
     - exptostd
+    - forbidigo
     - funlen
     - gocheckcompilerdirectives
     - gocritic
@@ -26,7 +27,19 @@ linters:
       - path: _test\.go$
         linters:
           - funlen
+      - path-except: _test\.go$
+        linters:
+          - forbidigo
+      - path: mockery_mocks_test\.go$
+        linters:
+          - forbidigo
   settings:
+    forbidigo:
+      analyze-types: true
+      forbid:
+        - pattern: '^testing\.(T|B|F)\.(Error|Errorf|Fail|FailNow|Fatal|Fatalf)$'
+          pkg: '^testing$'
+          msg: "Use testify (require/assert) instead of manual testing failure calls."
     nolintlint:
       allow-unused: false
       require-explanation: true

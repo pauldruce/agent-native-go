@@ -4,69 +4,53 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/pauldruce/agent-native-go/internal/dependencies"
 )
 
-func TestResolveEnvOverride(t *testing.T) {
-	tempDir := t.TempDir()
-	fakeBin := filepath.Join(tempDir, "fake-matlab")
+func writeFakeBinary(t *testing.T, dir, name string) string {
+	t.Helper()
+	fakeBin := filepath.Join(dir, name)
+	script := "#!/bin/sh\n"
 	if runtime.GOOS == "windows" {
 		fakeBin += ".cmd"
-		require.NoError(t, os.WriteFile(fakeBin, []byte("@echo off\r\n"), 0755))
-	} else {
-		require.NoError(t, os.WriteFile(fakeBin, []byte("#!/bin/sh\n"), 0755))
+		script = "@echo off\r\n"
 	}
+	require.NoError(t, os.WriteFile(fakeBin, []byte(script), 0755))
+	return fakeBin
+}
+
+func TestResolveEnvOverride(t *testing.T) {
+	fakeBin := writeFakeBinary(t, t.TempDir(), "fake-matlab")
 
 	t.Setenv("MATLAB_R2099A_BIN", fakeBin)
 	res := dependencies.Resolve("matlab", "R2099a")
-	if !res.Found {
-		t.Fatalf("expected tool to be found via env override")
-	}
-	if res.Source != "env" {
-		t.Fatalf("expected source 'env', got: %s", res.Source)
-	}
-	if res.BinaryPath != fakeBin {
-		t.Fatalf("expected path %s, got: %s", fakeBin, res.BinaryPath)
-	}
+	require.True(t, res.Found, "expected tool to be found via env override")
+	assert.Equal(t, "env", res.Source)
+	assert.Equal(t, fakeBin, res.BinaryPath)
 }
 
 func TestResolveMissingTool(t *testing.T) {
 	res := dependencies.Resolve("nonexistent_tool_xyz", "v1.0")
-	if res.Found {
-		t.Fatalf("expected nonexistent tool not to be found")
-	}
-	if res.Source != "missing" {
-		t.Fatalf("expected source 'missing', got: %s", res.Source)
-	}
+	assert.False(t, res.Found, "expected nonexistent tool not to be found")
+	assert.Equal(t, "missing", res.Source)
 }
 
 func TestResolveAll(t *testing.T) {
 	all := dependencies.ResolveAll()
-	if len(all) == 0 {
-		t.Fatalf("expected ResolveAll to return catalogued tools")
-	}
+	require.NotEmpty(t, all, "expected ResolveAll to return catalogued tools")
 
-	foundMatlab := false
-	foundClaude := false
-	foundAgy := false
+	ids := make([]string, 0, len(all))
 	for _, tool := range all {
-		switch tool.ToolID {
-		case "matlab":
-			foundMatlab = true
-		case "claude":
-			foundClaude = true
-		case "agy":
-			foundAgy = true
-		}
+		ids = append(ids, tool.ToolID)
 	}
-	if !foundMatlab || !foundClaude || !foundAgy {
-		t.Fatalf("expected matlab, claude, and agy in ResolveAll results")
-	}
+	assert.Contains(t, ids, "matlab")
+	assert.Contains(t, ids, "claude")
+	assert.Contains(t, ids, "agy")
 }
 
 func TestResolveDefaultPath(t *testing.T) {
@@ -78,10 +62,6 @@ func TestResolveDefaultPath(t *testing.T) {
 	if !res.Found {
 		t.Skip("MATLAB R2025a not installed in default path, skipping")
 	}
-	if !strings.Contains(res.BinaryPath, "MATLAB_R2025a.app") {
-		t.Fatalf("unexpected binary path: %s", res.BinaryPath)
-	}
-	if res.Source != "default-path" {
-		t.Fatalf("expected source 'default-path', got: %s", res.Source)
-	}
+	assert.Contains(t, res.BinaryPath, "MATLAB_R2025a.app")
+	assert.Equal(t, "default-path", res.Source)
 }

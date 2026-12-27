@@ -3,8 +3,9 @@ package display_test
 import (
 	"bytes"
 	"errors"
-	"strings"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
 
 	"github.com/pauldruce/agent-native-go/internal/adaptors/external/platform/display"
 )
@@ -14,13 +15,9 @@ func TestTerminalDisplay(t *testing.T) {
 	d := display.NewWithWriter(&buf)
 
 	d.ShowError(errors.New("test failure"))
-	if !strings.Contains(buf.String(), "[Error] test failure") {
-		t.Errorf("ShowError output unexpected: %s", buf.String())
-	}
+	assert.Contains(t, buf.String(), "[Error] test failure")
 
 	buf.Reset()
 	d.ShowMessage("hello")
-	if !strings.Contains(buf.String(), "hello") {
-		t.Errorf("ShowMessage output unexpected: %s", buf.String())
-	}
+	assert.Contains(t, buf.String(), "hello")
 }
