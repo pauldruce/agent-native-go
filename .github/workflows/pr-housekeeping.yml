@@ -1,0 +1,120 @@
+name: PR Housekeeping
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Preview candidate PR updates and stale Draft closures without mutating PRs"
+        required: false
+        type: boolean
+        default: true
+      target:
+        description: "Housekeeping job(s) to run"
+        required: false
+        type: choice
+        default: all
+        options:
+          - all
+          - update-prs
+          - cleanup-drafts
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}
+  cancel-in-progress: false
+
+jobs:
+  update-open-prs:
+    name: Auto-Update Open Non-Draft PRs
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.target != 'cleanup-drafts')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Checkout trusted default branch
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Resolve App/PAT Token Mode
+        id: token-mode
+        env:
+          APP_ID: ${{ vars.PR_HOUSEKEEPING_APP_CLIENT_ID || secrets.PR_HOUSEKEEPING_APP_CLIENT_ID || vars.PR_HOUSEKEEPING_APP_ID || secrets.PR_HOUSEKEEPING_APP_ID }}
+          APP_KEY: ${{ secrets.PR_HOUSEKEEPING_APP_PRIVATE_KEY }}
+          PAT: ${{ secrets.PR_HOUSEKEEPING_TOKEN }}
+        run: |
+          if [ -n "$APP_ID" ] && [ -n "$APP_KEY" ]; then
+            echo "mode=app" >> "$GITHUB_OUTPUT"
+          elif [ -n "$PAT" ]; then
+            echo "mode=pat" >> "$GITHUB_OUTPUT"
+          else
+            echo "mode=missing" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Mint GitHub App Installation Token
+        id: app-token
+        if: steps.token-mode.outputs.mode == 'app'
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.PR_HOUSEKEEPING_APP_CLIENT_ID || secrets.PR_HOUSEKEEPING_APP_CLIENT_ID || vars.PR_HOUSEKEEPING_APP_ID || secrets.PR_HOUSEKEEPING_APP_ID }}
+          private-key: ${{ secrets.PR_HOUSEKEEPING_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: Update Open Non-Draft PRs Behind main
+        env:
+          PR_HOUSEKEEPING_API_TOKEN: ${{ steps.app-token.outputs.token || secrets.PR_HOUSEKEEPING_TOKEN || github.token }}
+          TOKEN_MODE: ${{ steps.token-mode.outputs.mode }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && 'true' || 'false' }}
+        run: |
+          if [ "$DRY_RUN" != "true" ] && [ "$TOKEN_MODE" = "missing" ]; then
+            echo "::error::Dedicated credentials not configured. Set PR_HOUSEKEEPING_APP_CLIENT_ID + PR_HOUSEKEEPING_APP_PRIVATE_KEY (GitHub App) or PR_HOUSEKEEPING_TOKEN (fine-grained PAT) so updated PRs trigger CI."
+            exit 1
+          fi
+          go run ./internal/tools/ci housekeeping update-prs \
+            --repo "${{ github.repository }}" \
+            --base main \
+            --dry-run="${DRY_RUN}"
+
+  cleanup-stale-drafts:
+    name: Clean Up Stale Draft PRs
+    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.target != 'update-prs')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - name: Checkout trusted default branch
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Warn or Close Stale Draft PRs
+        env:
+          PR_HOUSEKEEPING_API_TOKEN: ${{ github.token }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && 'true' || 'false' }}
+        run: |
+          go run ./internal/tools/ci housekeeping cleanup-drafts \
+            --repo "${{ github.repository }}" \
+            --warn-after 48h \
+            --close-after 96h \
+            --min-warn-grace 24h \
+            --dry-run="${DRY_RUN}"
