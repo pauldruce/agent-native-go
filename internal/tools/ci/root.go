@@ -10,6 +10,7 @@ import (
 	"github.com/pauldruce/agent-native-go/internal/tools/ci/checkapi"
 	"github.com/pauldruce/agent-native-go/internal/tools/ci/codegen"
 	"github.com/pauldruce/agent-native-go/internal/tools/ci/doctor"
+	"github.com/pauldruce/agent-native-go/internal/tools/ci/housekeeping"
 	"github.com/pauldruce/agent-native-go/internal/tools/ci/plan"
 	"github.com/pauldruce/agent-native-go/internal/tools/ci/postbuild"
 	"github.com/pauldruce/agent-native-go/internal/tools/ci/precommit"
@@ -42,6 +43,7 @@ Custom logic requiring AST analysis or CI coordination is handled here.`,
 		checkapi.NewCmd(),
 		codegen.NewCmd(),
 		doctor.NewCmd(),
+		housekeeping.NewCmd(),
 		plan.NewCmd(),
 		postbuild.NewCmd(),
 		precommit.NewCmd(),
