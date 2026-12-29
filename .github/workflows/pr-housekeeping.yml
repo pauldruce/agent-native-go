@@ -112,11 +112,11 @@ jobs:
             rc=$?
             set -e
 
-            status_code=$(printf '%s\n' "$resp" | awk 'NR==1 {print $2}')
+            status_code=$(printf '%s\n' "$resp" | awk '/^HTTP\//{print $2; exit}')
             if [ "$rc" -eq 0 ] || [ "$status_code" = "202" ] || [ "$status_code" = "200" ]; then
               echo "Updated PR #${number} (${head_ref}) with latest main (${behind_by} commit(s) behind)."
-            elif [ "$status_code" = "422" ] || [ "$status_code" = "403" ]; then
-              echo "::notice::Skipping PR #${number} (${head_ref}) (HTTP ${status_code}): merge conflict, stale head SHA race, or branch restriction."
+            elif [ "$status_code" = "422" ]; then
+              echo "::notice::Skipping PR #${number} (${head_ref}) (HTTP ${status_code}): merge conflict or stale head SHA race."
             else
               echo "::error::Failed to update PR #${number} (${head_ref}) (HTTP ${status_code:-unknown}): ${resp}"
               exit 1
@@ -160,6 +160,7 @@ jobs:
             exit 0
           fi
 
+          had_error=0
           while IFS= read -r pr; do
             [ -z "$pr" ] && continue
             number=$(printf '%s\n' "$pr" | jq -r '.number')
@@ -259,7 +260,7 @@ jobs:
               close_rc=$?
               set -e
 
-              close_code=$(printf '%s\n' "$close_resp" | awk 'NR==1 {print $2}')
+              close_code=$(printf '%s\n' "$close_resp" | awk '/^HTTP\//{print $2; exit}')
               if [ "$close_rc" -ne 0 ] && [ "$close_code" != "200" ]; then
                 if [ "$close_code" = "404" ] || [ "$close_code" = "422" ]; then
                   echo "::notice::Skipping Draft PR #${number} (HTTP ${close_code}): concurrently updated or closed."
@@ -269,7 +270,11 @@ jobs:
                 exit 1
               fi
 
-              gh api -X POST "repos/${REPO}/issues/${number}/comments" -f body="$close_body" >/dev/null
+              if ! comment_resp=$(gh api -X POST "repos/${REPO}/issues/${number}/comments" -f body="$close_body" 2>&1); then
+                echo "::error::Closed stale Draft PR #${number}, but failed to post closure comment: ${comment_resp}"
+                had_error=1
+                continue
+              fi
               echo "Closed stale Draft PR #${number} (idle ${idle_hours}h, last activity ${last_ts})."
               continue
             fi
@@ -299,4 +304,5 @@ jobs:
             gh api -X POST "repos/${REPO}/issues/${number}/comments" -f body="$warn_body" >/dev/null
             echo "Posted inactivity warning on Draft PR #${number} (idle ${idle_hours}h, last activity ${last_ts})."
           done <<< "$drafts"
+          exit "$had_error"
           # END_CLEANUP_STALE_DRAFTS_SCRIPT

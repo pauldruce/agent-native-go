@@ -20,7 +20,7 @@ target_spec: none
 1. **Option A selected for `update-open-prs` (GitHub App token or repo-scoped fine-grained PAT)**:
    - Updating a PR with the built-in `GITHUB_TOKEN` creates a `pull_request` `synchronize` run in `approval-required` state, which does not run `ci-gate` automatically.
    - `update-open-prs` mints a short-lived GitHub App installation token via SHA-pinned `actions/create-github-app-token` (`PR_HOUSEKEEPING_APP_CLIENT_ID` / `PR_HOUSEKEEPING_APP_ID` + `PR_HOUSEKEEPING_APP_PRIVATE_KEY`, scoped to `contents: write` and `pull-requests: write`) or uses a repo-scoped fine-grained PAT (`PR_HOUSEKEEPING_TOKEN`), and fails closed if neither is configured (while allowing `workflow_dispatch` `dry_run: true` previews).
-   - Triggers only on `push: branches: [main]` (and `workflow_dispatch`), never `pull_request_target`, never checks out PR code, skips PRs with `behind_by == 0`, passes `expected_head_sha` to `PUT /repos/{owner}/{repo}/pulls/{pull_number}/update-branch`, and skips `403`/`422` conflicts or races cleanly.
+   - Triggers only on `push: branches: [main]` (and `workflow_dispatch`), never `pull_request_target`, never checks out PR code, skips PRs with `behind_by == 0`, passes `expected_head_sha` to `PUT /repos/{owner}/{repo}/pulls/{pull_number}/update-branch`, skips `422` conflicts or stale head SHA races cleanly, and fails closed on `403` permission errors.
 
 2. **Warn-at-48h (2 days) / close-at-96h (4 days) exact-activity Draft PR cleanup with EP-review exemptions**:
    - `cleanup-stale-drafts` runs on a daily cron (`17 3 * * *`) plus `workflow_dispatch` (`dry_run: true` by default) in a separate job using minimal `GITHUB_TOKEN` permissions (`contents: read`, `pull-requests: write`).
