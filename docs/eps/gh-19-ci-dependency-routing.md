@@ -7,7 +7,10 @@ target_spec: docs/ci-setup.md
 # gh-19: Route and Provision External CLI Dependencies via `plan.json`
 
 - **Issue**: [#19](https://github.com/pauldruce/agent-native-go/issues/19)
-- **Status**: Active (approved to trial `matlab-actions` public-repo licensing; fallback to skipping `test-matlab` on hosted CI with commit-linked local proof artifact if child `go test` cannot inherit the license)
+- **Status**: Active — live CI trial completed:
+  - `test-claude` **PASSED** on GitHub Actions (`51s`).
+  - `test-matlab` installed `R2025b` and launched `go test` inside `matlab-actions/run-command@v3`, but child `matlab` subprocesses spawned by Go failed with **`MathWorks Licensing Error 1` (Error Code `-1.2`)** — the public-repo license applies only to the top-level `run-command` MATLAB session, not child invocations.
+  - Per approval, falling back to skipping `test-matlab` on hosted CI while keeping `requirements.RequireTool` strict locally and keeping `matlab` in `plan.json` dependencies (with full `Versions`). Follow-up idea: consider requiring commit-SHA-linked local verification proof when a PR modifies `+ci:requires matlab` packages.
 - **Blocks**: [#9](https://github.com/pauldruce/agent-native-go/issues/9) / PR [#15](https://github.com/pauldruce/agent-native-go/pull/15)
 - **Target**: `internal/tools/ci/{plan,affected,shared}`, `.github/workflows/ci.yml`, `.gitlab-ci.yml`, `.teamcity/settings.kts`, `docs/ci-setup.md`, and `internal/dependencies/catalog.go`
 

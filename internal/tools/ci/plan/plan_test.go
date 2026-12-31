@@ -40,7 +40,6 @@ func TestComputePlan_FullRun(t *testing.T) {
 		"post-build-darwin",
 		"post-build-windows",
 		"test-claude",
-		"test-matlab",
 	}
 	assert.Equal(t, expectedChecks, plan.RequiredChecks)
 }
@@ -278,7 +277,7 @@ func TestComputeIncrementalPlan_RequiresDependencies(t *testing.T) {
 	assert.Equal(t, "R2025b", p.Dependencies[0].Version)
 	assert.Contains(t, p.Dependencies[0].Versions, "R2020b")
 	assert.Contains(t, p.Dependencies[0].Versions, "R2025b")
-	assert.Contains(t, p.RequiredChecks, "test-matlab")
+	assert.NotContains(t, p.RequiredChecks, "test-matlab")
 	assert.NotContains(t, p.RequiredChecks, "test-claude")
 }
 

@@ -292,7 +292,9 @@ func buildChecksList(builds BuildsPlan, deps []DependencyPlan) []string {
 		checks = append(checks, "post-build-windows")
 	}
 	for _, dep := range deps {
-		checks = append(checks, "test-"+dep.ID)
+		if dep.ID == "claude" {
+			checks = append(checks, "test-"+dep.ID)
+		}
 	}
 	return checks
 }
