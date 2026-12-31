@@ -25,6 +25,8 @@ jobs:
       post_build_linux: ${{ steps.parse.outputs.post_build_linux }}
       post_build_darwin: ${{ steps.parse.outputs.post_build_darwin }}
       post_build_windows: ${{ steps.parse.outputs.post_build_windows }}
+      has_claude: ${{ steps.parse.outputs.has_claude }}
+      has_matlab: ${{ steps.parse.outputs.has_matlab }}
       required_checks: ${{ steps.parse.outputs.required_checks }}
       arch_ok: ${{ steps.arch.outcome == 'success' }}
     steps:
@@ -56,6 +58,8 @@ jobs:
           echo "post_build_linux=$(jq -r .builds.post_build_linux plan.json)" >> "$GITHUB_OUTPUT"
           echo "post_build_darwin=$(jq -r .builds.post_build_darwin plan.json)" >> "$GITHUB_OUTPUT"
           echo "post_build_windows=$(jq -r .builds.post_build_windows plan.json)" >> "$GITHUB_OUTPUT"
+          echo "has_claude=$(jq -r 'any(.dependencies[]; .id == "claude")' plan.json)" >> "$GITHUB_OUTPUT"
+          echo "has_matlab=$(jq -r 'any(.dependencies[]; .id == "matlab")' plan.json)" >> "$GITHUB_OUTPUT"
           echo "required_checks=$(jq -c .required_checks plan.json)" >> "$GITHUB_OUTPUT"
 
       - name: Check Architecture & Docs
@@ -85,7 +89,7 @@ jobs:
       - name: Check Wire Injection Freshness
         run: mise run wire:check
       - name: Run Linux Pre-Build Tests
-        run: mise run ci:pre-build-test
+        run: mise run ci:pre-build-test -- --exclude-deps
         env:
           CI_BASE_REF: ${{ github.base_ref || github.event.before || 'main' }}
           TEST_FORMAT: github-actions
@@ -100,7 +104,7 @@ jobs:
           fetch-depth: 0
       - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
       - name: Run macOS Pre-Build Tests
-        run: mise run ci:pre-build-test
+        run: mise run ci:pre-build-test -- --exclude-deps
         env:
           CI_BASE_REF: ${{ github.base_ref || github.event.before || 'main' }}
           TEST_FORMAT: github-actions
@@ -115,10 +119,50 @@ jobs:
           fetch-depth: 0
       - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
       - name: Run Windows Pre-Build Tests
-        run: mise run ci:pre-build-test
+        run: mise run ci:pre-build-test -- --exclude-deps
         env:
           CI_BASE_REF: ${{ github.base_ref || github.event.before || 'main' }}
           TEST_FORMAT: github-actions
+
+  test-claude:
+    needs: [plan]
+    if: needs.plan.outputs.has_claude == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+      - name: Install Claude Code CLI
+        run: |
+          npm install -g @anthropic-ai/claude-code
+          claude --version
+      - name: Run Claude Integration Tests
+        run: go run ./internal/tools/ci affected test --only-dep claude
+        env:
+          CI_BASE_REF: ${{ github.base_ref || github.event.before || 'main' }}
+          TEST_FORMAT: github-actions
+
+  test-matlab:
+    needs: [plan]
+    if: needs.plan.outputs.has_matlab == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+      - name: Setup MATLAB (R2025b)
+        uses: matlab-actions/setup-matlab@v3
+        with:
+          release: R2025b
+      - name: Run MATLAB Integration Tests (R2025b)
+        uses: matlab-actions/run-command@v3
+        with:
+          command: |
+            [status, out] = system('go test -v -race -run TestMATLABClientIntegration/R2025b ./internal/adaptors/external/matlab');
+            disp(out);
+            assert(status == 0, 'MATLAB Go integration tests failed');
 
   # ==========================================
   # Stage 2: Cross-Compilation Build (Linux Only)
@@ -241,6 +285,8 @@ jobs:
       - post-build-linux
       - post-build-darwin
       - post-build-windows
+      - test-claude
+      - test-matlab
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -269,7 +315,9 @@ jobs:
             "build-binaries": "${{ needs.build-binaries.result }}",
             "post-build-linux": "${{ needs.post-build-linux.result }}",
             "post-build-darwin": "${{ needs.post-build-darwin.result }}",
-            "post-build-windows": "${{ needs.post-build-windows.result }}"
+            "post-build-windows": "${{ needs.post-build-windows.result }}",
+            "test-claude": "${{ needs.test-claude.result }}",
+            "test-matlab": "${{ needs.test-matlab.result }}"
           }'
 
           FAILED=0

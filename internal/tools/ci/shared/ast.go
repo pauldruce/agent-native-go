@@ -147,7 +147,7 @@ func parsePackageDir(
 		importPath = modPath + "/" + relDir
 	}
 
-	pkgName, goFiles, prodImports, testImports, testFiles, artifacts := parseMatchedFiles(fset, path, matchedFiles)
+	pkgName, goFiles, prodImports, testImports, testFiles, artifacts, requires := parseMatchedFiles(fset, path, matchedFiles)
 	if pkgName == "" {
 		return PackageInfo{}, false, nil
 	}
@@ -165,6 +165,7 @@ func parsePackageDir(
 		TestImports:   testImports,
 		TestFiles:     testFiles,
 		Artifacts:     artifacts,
+		Requires:      requires,
 		HasWireInject: hasWireInject,
 	}, true, nil
 }
@@ -200,13 +201,14 @@ func matchDirGoFiles(path string, targets []TargetOSArch, contexts []build.Conte
 	return matchedFiles, hasWireInject, len(matchedFiles) > 0
 }
 
-func parseMatchedFiles(fset *token.FileSet, path string, matchedFiles []string) (pkgName string, goFiles, prodImports, testImports, testFiles, artifacts []string) {
+func parseMatchedFiles(fset *token.FileSet, path string, matchedFiles []string) (pkgName string, goFiles, prodImports, testImports, testFiles, artifacts, requires []string) {
 	var nonTestPkgName string
 	var testPkgName string
 	goFilesMap := make(map[string]bool)
 	prodImportsMap := make(map[string]bool)
 	testImportsMap := make(map[string]bool)
 	artifactsMap := make(map[string]bool)
+	requiresMap := make(map[string]bool)
 	testFilesMap := make(map[string]bool)
 
 	for _, fname := range matchedFiles {
@@ -244,13 +246,16 @@ func parseMatchedFiles(fset *token.FileSet, path string, matchedFiles []string) 
 		for _, artifact := range fileArtifacts {
 			artifactsMap[artifact] = true
 		}
+		for _, req := range ParseCIRequires(astFile) {
+			requiresMap[req] = true
+		}
 	}
 
 	pkgName = nonTestPkgName
 	if pkgName == "" {
 		pkgName = testPkgName
 	}
-	return pkgName, sortedKeys(goFilesMap), sortedKeys(prodImportsMap), sortedKeys(testImportsMap), sortedKeys(testFilesMap), sortedKeys(artifactsMap)
+	return pkgName, sortedKeys(goFilesMap), sortedKeys(prodImportsMap), sortedKeys(testImportsMap), sortedKeys(testFilesMap), sortedKeys(artifactsMap), sortedKeys(requiresMap)
 }
 
 // DiscoverRuntimeMains finds runtime `package main` binaries outside non-runtime directories.
@@ -377,6 +382,31 @@ func ParseCIDirectives(f *ast.File) (dependsOn, artifacts []string) {
 		}
 	}
 	return dependsOn, artifacts
+}
+
+// ParseCIRequires extracts +ci:requires directive values from an AST file's comments.
+func ParseCIRequires(f *ast.File) []string {
+	if f == nil {
+		return nil
+	}
+	var requires []string
+	for _, commentGroup := range f.Comments {
+		for _, comment := range commentGroup.List {
+			text := strings.TrimSpace(strings.TrimPrefix(comment.Text, "//"))
+			text = strings.TrimSpace(strings.TrimPrefix(text, "/*"))
+			text = strings.TrimSpace(strings.TrimSuffix(text, "*/"))
+			for line := range strings.SplitSeq(text, "\n") {
+				line = strings.TrimSpace(line)
+				if strings.HasPrefix(line, "+ci:requires ") || strings.HasPrefix(line, "ci:requires ") {
+					req := strings.TrimSpace(strings.TrimPrefix(strings.TrimPrefix(line, "+ci:requires "), "ci:requires "))
+					if req != "" {
+						requires = append(requires, req)
+					}
+				}
+			}
+		}
+	}
+	return requires
 }
 
 // IsCodeOrArtifactFile reports whether path is a Go source, module manifest, or dist artifact file.

@@ -1,13 +1,13 @@
 ---
 id: gh-19
-status: draft
-target_spec: none
+status: active
+target_spec: docs/ci-setup.md
 ---
 
 # gh-19: Route and Provision External CLI Dependencies via `plan.json`
 
 - **Issue**: [#19](https://github.com/pauldruce/agent-native-go/issues/19)
-- **Status**: Draft (awaiting review before implementation)
+- **Status**: Active (approved to trial `matlab-actions` public-repo licensing; fallback to skipping `test-matlab` on hosted CI with commit-linked local proof artifact if child `go test` cannot inherit the license)
 - **Blocks**: [#9](https://github.com/pauldruce/agent-native-go/issues/9) / PR [#15](https://github.com/pauldruce/agent-native-go/pull/15)
 - **Target**: `internal/tools/ci/{plan,affected,shared}`, `.github/workflows/ci.yml`, `.gitlab-ci.yml`, `.teamcity/settings.kts`, `docs/ci-setup.md`, and `internal/dependencies/catalog.go`
 

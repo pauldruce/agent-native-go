@@ -193,3 +193,17 @@ func TestDiscoverBinariesAndWirePackages(t *testing.T) {
 		assert.Empty(t, bins)
 	})
 }
+
+func TestParseCIRequires(t *testing.T) {
+	tmp := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(tmp, "go.mod"), []byte("module example.com/deps\n\ngo 1.26.0\n"), 0644))
+	pkgDir := filepath.Join(tmp, "internal", "adaptors", "matlab")
+	require.NoError(t, os.MkdirAll(pkgDir, 0755))
+	require.NoError(t, os.WriteFile(filepath.Join(pkgDir, "client_test.go"), []byte("// +ci:requires matlab\npackage matlab_test\n"), 0644))
+
+	pkgs, err := shared.LoadModulePackagesAST(tmp)
+	require.NoError(t, err)
+	require.Len(t, pkgs, 1)
+	assert.Equal(t, []string{"matlab"}, pkgs[0].Requires)
+}
+

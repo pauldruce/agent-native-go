@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/pauldruce/agent-native-go/internal/tools/ci/affected"
+	"github.com/pauldruce/agent-native-go/internal/tools/ci/shared"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -287,3 +288,31 @@ func TestFindAffectedPackages_DetachedHeadOriginMainAndCIPushToMain(t *testing.T
 		assert.Equal(t, []string{"example.com/demo/pkg/b"}, pkgs)
 	})
 }
+
+func TestFilterPackagesByRequires(t *testing.T) {
+	allPkgs := []shared.PackageInfo{
+		{ImportPath: "example.com/mod/plain"},
+		{ImportPath: "example.com/mod/claude", Requires: []string{"claude"}},
+		{ImportPath: "example.com/mod/matlab", Requires: []string{"matlab"}},
+	}
+	input := []string{
+		"example.com/mod/plain",
+		"example.com/mod/claude",
+		"example.com/mod/matlab",
+	}
+
+	t.Run("NoFilterReturnsAll", func(t *testing.T) {
+		assert.Equal(t, input, affected.FilterPackagesByRequires(input, allPkgs, affected.TestFilterOptions{}))
+	})
+
+	t.Run("ExcludeDepsSkipsRequiredPackages", func(t *testing.T) {
+		got := affected.FilterPackagesByRequires(input, allPkgs, affected.TestFilterOptions{ExcludeDeps: true})
+		assert.Equal(t, []string{"example.com/mod/plain"}, got)
+	})
+
+	t.Run("OnlyDepSelectsMatchingPackage", func(t *testing.T) {
+		got := affected.FilterPackagesByRequires(input, allPkgs, affected.TestFilterOptions{OnlyDep: "matlab"})
+		assert.Equal(t, []string{"example.com/mod/matlab"}, got)
+	})
+}
+
