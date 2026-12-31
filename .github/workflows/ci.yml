@@ -160,6 +160,7 @@ jobs:
         uses: matlab-actions/run-command@v3
         with:
           command: |
+            setenv('MATLAB_R2025B_BIN', fullfile(matlabroot, 'bin', 'matlab'));
             [status, out] = system('go test -v -race -run TestMATLABClientIntegration/R2025b ./internal/adaptors/external/matlab');
             disp(out);
             assert(status == 0, 'MATLAB Go integration tests failed');
