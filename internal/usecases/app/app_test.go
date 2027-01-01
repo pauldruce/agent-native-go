@@ -3,7 +3,6 @@ package app_test
 import (
 	"encoding/json"
 	"errors"
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -27,9 +26,7 @@ func TestApp_Version(t *testing.T) {
 	disp.EXPECT().ShowMessage("app version: 1.2.3").Once()
 
 	application := app.NewApp(nil, nil, disp, nil, "1.2.3")
-	if err := application.Run([]string{"version"}); err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	require.NoError(t, application.Run([]string{"version"}))
 }
 
 // +ci:spec CALC-005 CALC-006
@@ -43,9 +40,7 @@ func TestApp_CalcBasic_WithMocks(t *testing.T) {
 	disp.EXPECT().ShowMessage("[Result] 35").Once()
 
 	application := app.NewApp(calc, nil, disp, hist, "1.0.0")
-	if err := application.Run([]string{"calc", "basic", "add", "10", "25"}); err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	require.NoError(t, application.Run([]string{"calc", "basic", "add", "10", "25"}))
 }
 
 func TestApp_CalcScientific_WithMocks(t *testing.T) {
@@ -58,9 +53,7 @@ func TestApp_CalcScientific_WithMocks(t *testing.T) {
 	disp.EXPECT().ShowMessage("[Result] 256").Once()
 
 	application := app.NewApp(calc, nil, disp, hist, "1.0.0")
-	if err := application.Run([]string{"calc", "scientific", "pow", "2", "8"}); err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	require.NoError(t, application.Run([]string{"calc", "scientific", "pow", "2", "8"}))
 }
 
 func TestApp_CalcMatlab_WithMocks(t *testing.T) {
@@ -73,9 +66,7 @@ func TestApp_CalcMatlab_WithMocks(t *testing.T) {
 	disp.EXPECT().ShowMessage("[Result] 2").Once()
 
 	application := app.NewApp(calc, nil, disp, hist, "1.0.0")
-	if err := application.Run([]string{"calc", "matlab", "1+1"}); err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	require.NoError(t, application.Run([]string{"calc", "matlab", "1+1"}))
 }
 
 func TestApp_CalcVibe_WithMocks(t *testing.T) {
@@ -88,9 +79,7 @@ func TestApp_CalcVibe_WithMocks(t *testing.T) {
 	disp.EXPECT().ShowMessage("[Result] 42").Once()
 
 	application := app.NewApp(calc, nil, disp, hist, "1.0.0")
-	if err := application.Run([]string{"calc", "vibe", "what is 20 + 22"}); err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	require.NoError(t, application.Run([]string{"calc", "vibe", "what is 20 + 22"}))
 }
 
 func TestApp_CalcVibe_WithExplicitBackend_WithMocks(t *testing.T) {
@@ -103,9 +92,7 @@ func TestApp_CalcVibe_WithExplicitBackend_WithMocks(t *testing.T) {
 	disp.EXPECT().ShowMessage("[Result] 25").Once()
 
 	application := app.NewApp(calc, nil, disp, hist, "1.0.0")
-	if err := application.Run([]string{"calc", "vibe", "claude", "5 * 5"}); err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	require.NoError(t, application.Run([]string{"calc", "vibe", "claude", "5 * 5"}))
 }
 
 func TestApp_CalcNonIntegerResultSkipsSave(t *testing.T) {
@@ -117,9 +104,7 @@ func TestApp_CalcNonIntegerResultSkipsSave(t *testing.T) {
 	disp.EXPECT().ShowMessage("[Result] 3.14159").Once()
 
 	application := app.NewApp(calc, nil, disp, hist, "1.0.0")
-	if err := application.Run([]string{"calc", "matlab", "pi"}); err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	require.NoError(t, application.Run([]string{"calc", "matlab", "pi"}))
 }
 
 func TestApp_CalcSaveError(t *testing.T) {
@@ -131,9 +116,8 @@ func TestApp_CalcSaveError(t *testing.T) {
 
 	application := app.NewApp(calc, nil, nil, hist, "1.0.0")
 	err := application.Run([]string{"calc", "add", "1", "2"})
-	if err == nil || !strings.Contains(err.Error(), "disk full") {
-		t.Fatalf("expected save error, got: %v", err)
-	}
+	require.Error(t, err)
+	assert.ErrorContains(t, err, "disk full")
 }
 
 func TestApp_CalcError(t *testing.T) {
@@ -142,9 +126,7 @@ func TestApp_CalcError(t *testing.T) {
 
 	application := app.NewApp(calc, nil, nil, nil, "1.0.0")
 	err := application.Run([]string{"calc", "div", "1", "0"})
-	if err == nil || err.Error() != "division by zero" {
-		t.Fatalf("expected division by zero error, got: %v", err)
-	}
+	require.EqualError(t, err, "division by zero")
 }
 
 func TestApp_ValidationErrors(t *testing.T) {
@@ -172,9 +154,8 @@ func TestApp_ValidationErrors(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			err := application.Run(tc.args)
-			if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
-				t.Fatalf("Run(%v) = %v; want error containing %q", tc.args, err, tc.wantErr)
-			}
+			require.Error(t, err)
+			assert.ErrorContains(t, err, tc.wantErr)
 		})
 	}
 }
@@ -277,9 +258,7 @@ func TestApp_Update_WithMocks(t *testing.T) {
 	disp.EXPECT().ShowMessage("Successfully updated to 2.0.0").Once()
 
 	application := app.NewApp(nil, upd, disp, nil, "1.0.0")
-	if err := application.Run([]string{"update", "staging-dir", "target-dir", "2.0.0"}); err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	require.NoError(t, application.Run([]string{"update", "staging-dir", "target-dir", "2.0.0"}))
 }
 
 func TestApp_UpdateFailure_WithMocks(t *testing.T) {
@@ -290,9 +269,7 @@ func TestApp_UpdateFailure_WithMocks(t *testing.T) {
 
 	application := app.NewApp(nil, upd, nil, nil, "1.0.0")
 	err := application.Run([]string{"update", "staging-dir", "target-dir", "2.0.0"})
-	if err == nil || err.Error() != "signature verification failed" {
-		t.Fatalf("expected signature verification failed error, got: %v", err)
-	}
+	require.EqualError(t, err, "signature verification failed")
 }
 
 // +ci:spec CALC-007
@@ -307,9 +284,7 @@ func TestApp_CalcOutputFormats_WithMocks(t *testing.T) {
 		disp.EXPECT().ShowMessage("[Result] 35").Once()
 
 		application := app.NewApp(calc, nil, disp, hist, "1.0.0")
-		if err := application.Run([]string{"calc", "--output", "text", "add", "10", "25"}); err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
+		require.NoError(t, application.Run([]string{"calc", "--output", "text", "add", "10", "25"}))
 	})
 
 	t.Run("raw format shorthand with negative operand", func(t *testing.T) {
@@ -322,9 +297,7 @@ func TestApp_CalcOutputFormats_WithMocks(t *testing.T) {
 		disp.EXPECT().ShowMessage("5").Once()
 
 		application := app.NewApp(calc, nil, disp, hist, "1.0.0")
-		if err := application.Run([]string{"calc", "-o", "raw", "add", "-5", "10"}); err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
+		require.NoError(t, application.Run([]string{"calc", "-o", "raw", "add", "-5", "10"}))
 	})
 
 	t.Run("json format with multi-line non-integer vibe response", func(t *testing.T) {
@@ -336,28 +309,20 @@ func TestApp_CalcOutputFormats_WithMocks(t *testing.T) {
 		resText := "line 1\n\"four\""
 		calc.EXPECT().Calculate(entities.ModeVibe, prompt).Return(resText, nil).Once()
 
-		var captured string
-		disp.EXPECT().ShowMessage(func() string {
-			b, err := json.Marshal(struct {
-				Mode      entities.CalcMode `json:"mode"`
-				Operation string            `json:"operation"`
-				Result    string            `json:"result"`
-			}{
-				Mode:      entities.ModeVibe,
-				Operation: prompt,
-				Result:    resText,
-			})
-			if err != nil {
-				t.Fatalf("marshal expected json: %v", err)
-			}
-			captured = string(b)
-			return captured
-		}()).Once()
+		expectedJSON, err := json.Marshal(struct {
+			Mode      entities.CalcMode `json:"mode"`
+			Operation string            `json:"operation"`
+			Result    string            `json:"result"`
+		}{
+			Mode:      entities.ModeVibe,
+			Operation: prompt,
+			Result:    resText,
+		})
+		require.NoError(t, err, "marshal expected json")
+		disp.EXPECT().ShowMessage(string(expectedJSON)).Once()
 
 		application := app.NewApp(calc, nil, disp, hist, "1.0.0")
-		if err := application.Run([]string{"calc", "--output=json", "vibe", prompt}); err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
+		require.NoError(t, application.Run([]string{"calc", "--output=json", "vibe", prompt}))
 	})
 
 	t.Run("backend error emits no stdout message", func(t *testing.T) {
@@ -367,9 +332,7 @@ func TestApp_CalcOutputFormats_WithMocks(t *testing.T) {
 
 		application := app.NewApp(calc, nil, disp, nil, "1.0.0")
 		err := application.Run([]string{"calc", "-o", "json", "div", "10", "0"})
-		if err == nil || err.Error() != "division by zero" {
-			t.Fatalf("expected division by zero error, got: %v", err)
-		}
+		require.EqualError(t, err, "division by zero")
 	})
 }
 
@@ -391,9 +354,8 @@ func TestApp_CalcOutputFlagErrors(t *testing.T) {
 			disp := NewMockDisplayer(t)
 			application := app.NewApp(calc, nil, disp, nil, "1.0.0")
 			err := application.Run(tc.args)
-			if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
-				t.Fatalf("Run(%v) = %v; want error containing %q", tc.args, err, tc.wantErr)
-			}
+			require.Error(t, err)
+			assert.ErrorContains(t, err, tc.wantErr)
 		})
 	}
 }

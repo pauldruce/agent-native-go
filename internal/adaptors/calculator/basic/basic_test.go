@@ -3,6 +3,9 @@ package basic_test
 import (
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/pauldruce/agent-native-go/internal/adaptors/calculator/basic"
 )
 
@@ -10,21 +13,13 @@ import (
 func TestBasicCalculator(t *testing.T) {
 	eng := basic.New()
 
-	if got := eng.Add(2, 3); got != 5 {
-		t.Errorf("Add(2, 3) = %d; want 5", got)
-	}
-
-	if got := eng.Multiply(4, 3); got != 12 {
-		t.Errorf("Multiply(4, 3) = %d; want 12", got)
-	}
+	assert.Equal(t, 5, eng.Add(2, 3))
+	assert.Equal(t, 12, eng.Multiply(4, 3))
 
 	div, err := eng.Divide(10, 2)
-	if err != nil || div != 5 {
-		t.Errorf("Divide(10, 2) = (%d, %v); want (5, nil)", div, err)
-	}
+	require.NoError(t, err)
+	assert.Equal(t, 5, div)
 
 	_, err = eng.Divide(10, 0)
-	if err == nil {
-		t.Error("Divide(10, 0) expected error, got nil")
-	}
+	require.Error(t, err)
 }

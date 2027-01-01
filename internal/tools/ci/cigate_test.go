@@ -1,6 +1,7 @@
 package main_test
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -246,8 +247,8 @@ esac
 		cmd.Env = append(os.Environ(), "PATH="+pathVal, "GATE_POLL_INTERVAL=0", "GATE_POLL_ATTEMPTS=5")
 		err := cmd.Run()
 		pollData, readErr := os.ReadFile(pollFile)
-		if readErr != nil && !os.IsNotExist(readErr) {
-			t.Fatalf("failed to read poll file: %v", readErr)
+		if !errors.Is(readErr, os.ErrNotExist) {
+			require.NoError(t, readErr, "failed to read poll file")
 		}
 		return strings.TrimSpace(string(pollData)), err
 	}

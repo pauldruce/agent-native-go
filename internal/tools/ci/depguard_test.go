@@ -81,155 +81,129 @@ func TestDepguardRules_MW05(t *testing.T) {
 	out, err := runDepguard(glintBin, cleanDir)
 	require.NoError(t, err, "clean stub module must pass depguard; got:\n%s", out)
 
-	cases := []struct {
+	failingCases := []struct {
 		name      string
 		relFile   string
 		content   string
-		wantFail  bool
 		wantSubst string
 	}{
 		{
 			name:      "PkgCannotImportInternal",
 			relFile:   "pkg/sdk/bad.go",
 			content:   "package sdk\nimport \"github.com/pauldruce/agent-native-go/internal/entities\"\nvar _ = entities.E{}\n",
-			wantFail:  true,
 			wantSubst: "guard-pkg-public",
 		},
 		{
 			name:      "CmdCannotImportTools",
 			relFile:   "cmd/app/bad.go",
 			content:   "package main\nimport \"github.com/pauldruce/agent-native-go/internal/tools/ci/shared\"\nfunc badTool() { shared.Util() }\n",
-			wantFail:  true,
 			wantSubst: "guard-tools-isolated",
 		},
 		{
 			name:      "CmdProdCannotImportTestutil",
 			relFile:   "cmd/app/badtestutil.go",
 			content:   "package main\nimport \"github.com/pauldruce/agent-native-go/internal/testutil\"\nfunc f() { testutil.Help() }\n",
-			wantFail:  true,
 			wantSubst: "guard-prod-no-test-helpers",
 		},
 		{
 			name:      "InternalProdCatchallDeniesTestutil",
 			relFile:   "internal/dependencies/bad.go",
 			content:   "package dependencies\nimport \"github.com/pauldruce/agent-native-go/internal/testutil\"\nfunc f() { testutil.Help() }\n",
-			wantFail:  true,
 			wantSubst: "guard-prod-no-test-helpers",
 		},
 		{
 			name:      "EntitiesCannotImportUsecasesInProdOrTest",
 			relFile:   "internal/entities/bad_test.go",
 			content:   "package entities\nimport \"testing\"\nimport \"github.com/pauldruce/agent-native-go/internal/usecases/app\"\nfunc TestBad(t *testing.T) { app.Run() }\n",
-			wantFail:  true,
 			wantSubst: "test-entities",
 		},
 		{
 			name:      "UsecasesProdCannotImportAdaptor_MW05",
 			relFile:   "internal/usecases/app/bad.go",
 			content:   "package app\nimport \"github.com/pauldruce/agent-native-go/internal/adaptors/calculator/basic\"\nfunc f() { _ = basic.Add(1, 2) }\n",
-			wantFail:  true,
 			wantSubst: "layer-usecases",
-		},
-		{
-			name:     "UsecasesTestCanImportTestutil",
-			relFile:  "internal/usecases/app/ok_test.go",
-			content:  "package app\nimport \"testing\"\nimport \"github.com/pauldruce/agent-native-go/internal/testutil\"\nfunc TestOK(t *testing.T) { testutil.Help() }\n",
-			wantFail: false,
 		},
 		{
 			name:      "AdaptorCannotImportSiblingAdaptor",
 			relFile:   "internal/adaptors/calculator/bad.go",
 			content:   "package calculator\nimport \"github.com/pauldruce/agent-native-go/internal/adaptors/external/matlab\"\nfunc f() { matlab.Call() }\n",
-			wantFail:  true,
 			wantSubst: "layer-adaptor-calculator",
 		},
 		{
 			name:      "LeafBasicCannotImportVibe",
 			relFile:   "internal/adaptors/calculator/basic/bad.go",
 			content:   "package basic\nimport \"github.com/pauldruce/agent-native-go/internal/adaptors/calculator/vibe\"\nfunc f() { vibe.Prompt() }\n",
-			wantFail:  true,
 			wantSubst: "leaf-basic",
 		},
 		{
 			name:      "LeafVerifierCannotImportFilesystem",
 			relFile:   "internal/adaptors/updater/verifier/bad.go",
 			content:   "package verifier\nimport \"github.com/pauldruce/agent-native-go/internal/adaptors/updater/filesystem\"\nfunc f() { filesystem.Apply() }\n",
-			wantFail:  true,
 			wantSubst: "leaf-verifier",
 		},
 		{
 			name:      "UnregisteredInternalSubtreeDenied",
 			relFile:   "internal/rogue/rogue.go",
 			content:   "package rogue\nimport \"fmt\"\nfunc F() { _ = fmt.Sprint(1) }\n",
-			wantFail:  true,
 			wantSubst: "guard-unregistered-internal",
 		},
 		{
 			name:      "RecreatedCentralMocksSubtreeDenied",
 			relFile:   "internal/mocks/rogue.go",
 			content:   "package mocks\nimport \"fmt\"\nfunc F() { _ = fmt.Sprint(1) }\n",
-			wantFail:  true,
 			wantSubst: "guard-unregistered-internal",
 		},
 		{
 			name:      "UnregisteredAdaptorsSubtreeDenied",
 			relFile:   "internal/adaptors/rogue/rogue.go",
 			content:   "package rogue\nimport \"fmt\"\nfunc F() { _ = fmt.Sprint(1) }\n",
-			wantFail:  true,
 			wantSubst: "guard-unregistered-adaptors",
 		},
 		{
 			name:      "UnapprovedExternalSDKBlockedInUsecases",
 			relFile:   "internal/usecases/app/extbad.go",
 			content:   "package app\nimport _ \"github.com/google/uuid\"\n",
-			wantFail:  true,
 			wantSubst: "layer-usecases",
 		},
 		{
 			name:      "CalculatorCannotImportDependencies",
 			relFile:   "internal/adaptors/calculator/baddeps.go",
 			content:   "package calculator\nimport \"github.com/pauldruce/agent-native-go/internal/dependencies\"\nfunc f() { dependencies.Resolve() }\n",
-			wantFail:  true,
 			wantSubst: "layer-adaptor-calculator",
 		},
 		{
 			name:      "UpdaterCannotImportCalculator",
 			relFile:   "internal/adaptors/updater/badcalc.go",
 			content:   "package updater\nimport \"github.com/pauldruce/agent-native-go/internal/adaptors/calculator\"\nfunc f() { calculator.Calc() }\n",
-			wantFail:  true,
 			wantSubst: "layer-adaptor-updater",
 		},
 		{
 			name:      "ExternalCannotImportUpdater",
 			relFile:   "internal/adaptors/external/matlab/badupd.go",
 			content:   "package matlab\nimport \"github.com/pauldruce/agent-native-go/internal/adaptors/updater\"\nfunc f() { updater.Update() }\n",
-			wantFail:  true,
 			wantSubst: "layer-adaptor-external",
 		},
 		{
 			name:      "UpdaterTestCannotImportDependencies",
 			relFile:   "internal/adaptors/updater/baddeps_test.go",
 			content:   "package updater\nimport \"testing\"\nimport \"github.com/pauldruce/agent-native-go/internal/dependencies\"\nfunc TestBad(t *testing.T) { dependencies.Resolve() }\n",
-			wantFail:  true,
 			wantSubst: "test-adaptor-updater",
 		},
 		{
 			name:      "PkgCannotImportCmd",
 			relFile:   "pkg/sdk/badcmd.go",
 			content:   "package sdk\nimport \"github.com/pauldruce/agent-native-go/cmd/exportedcmd\"\nfunc f() { exportedcmd.Exported() }\n",
-			wantFail:  true,
 			wantSubst: "guard-pkg-public",
 		},
 		{
 			name:      "RootGoFileCannotImportTools",
 			relFile:   "root_bad.go",
 			content:   "package rootpkg\nimport \"github.com/pauldruce/agent-native-go/internal/tools/ci/shared\"\nfunc f() { shared.Util() }\n",
-			wantFail:  true,
 			wantSubst: "guard-tools-isolated",
 		},
 	}
 
-	for _, tc := range cases {
+	for _, tc := range failingCases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			dir := setupDepguardModule(t, repoRoot, "github.com/pauldruce/agent-native-go")
@@ -238,14 +212,21 @@ func TestDepguardRules_MW05(t *testing.T) {
 			require.NoError(t, os.WriteFile(p, []byte(tc.content), 0644))
 
 			gotOut, err := runDepguard(glintBin, dir)
-			if tc.wantFail {
-				require.Error(t, err, "expected depguard failure for %s", tc.name)
-				assert.Contains(t, gotOut, tc.wantSubst, "expected %q in output:\n%s", tc.wantSubst, gotOut)
-			} else {
-				require.NoError(t, err, "expected depguard pass for %s; got:\n%s", tc.name, gotOut)
-			}
+			require.Error(t, err, "expected depguard failure for %s", tc.name)
+			assert.Contains(t, gotOut, tc.wantSubst, "expected %q in output:\n%s", tc.wantSubst, gotOut)
 		})
 	}
+
+	t.Run("UsecasesTestCanImportTestutil", func(t *testing.T) {
+		t.Parallel()
+		dir := setupDepguardModule(t, repoRoot, "github.com/pauldruce/agent-native-go")
+		p := filepath.Join(dir, filepath.FromSlash("internal/usecases/app/ok_test.go"))
+		require.NoError(t, os.MkdirAll(filepath.Dir(p), 0755))
+		require.NoError(t, os.WriteFile(p, []byte("package app\nimport \"testing\"\nimport \"github.com/pauldruce/agent-native-go/internal/testutil\"\nfunc TestOK(t *testing.T) { testutil.Help() }\n"), 0644))
+
+		gotOut, err := runDepguard(glintBin, dir)
+		require.NoError(t, err, "expected depguard pass; got:\n%s", gotOut)
+	})
 
 	t.Run("ModuleRenameBreaksStrictInternalAllowLists", func(t *testing.T) {
 		dir := setupDepguardModule(t, repoRoot, "example.com/renamed")

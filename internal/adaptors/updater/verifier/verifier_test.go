@@ -3,17 +3,19 @@ package verifier_test
 import (
 	"testing"
 
+	"github.com/stretchr/testify/require"
+
 	"github.com/pauldruce/agent-native-go/internal/adaptors/updater/verifier"
 )
 
 func TestVerifier(t *testing.T) {
 	v := verifier.New()
 
-	if err := v.VerifyVersion("1.0.0"); err != nil {
-		t.Errorf("expected valid version, got error: %v", err)
-	}
+	t.Run("valid version", func(t *testing.T) {
+		require.NoError(t, v.VerifyVersion("1.0.0"))
+	})
 
-	if err := v.VerifyVersion("  "); err == nil {
-		t.Error("expected error for empty version, got nil")
-	}
+	t.Run("blank version", func(t *testing.T) {
+		require.Error(t, v.VerifyVersion("  "))
+	})
 }
