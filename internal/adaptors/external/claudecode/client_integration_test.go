@@ -1,3 +1,4 @@
+// +ci:requires claude
 package claudecode_test
 
 import (

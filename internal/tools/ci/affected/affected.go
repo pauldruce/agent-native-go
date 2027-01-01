@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -70,8 +71,15 @@ and uses reverse transitive dependency analysis to list all affected packages.`,
 	return cmd
 }
 
+// TestFilterOptions controls filtering affected packages by +ci:requires directives.
+type TestFilterOptions struct {
+	ExcludeDeps bool
+	OnlyDep     string
+}
+
 func newTestCmd() *cobra.Command {
 	var runAll bool
+	var filterOpts TestFilterOptions
 	cmd := &cobra.Command{
 		Use:   "test",
 		Short: "Run unit tests strictly on affected packages with CI reporting",
@@ -82,28 +90,40 @@ unit tests only on those packages, exporting metrics and status messages to CI r
 			if err != nil {
 				return err
 			}
-			return RunTestAffected(baseRefFlag, runAll)
+			return RunTestAffectedFiltered(baseRefFlag, runAll, filterOpts)
 		},
 	}
 	cmd.Flags().BoolVarP(&runAll, "all", "a", false, "Run tests on all packages regardless of git diff")
+	cmd.Flags().BoolVar(&filterOpts.ExcludeDeps, "exclude-deps", false, "Skip packages declaring +ci:requires external CLI dependencies")
+	cmd.Flags().StringVar(&filterOpts.OnlyDep, "only-dep", "", "Run only affected packages declaring +ci:requires <id>")
 	return cmd
 }
 
-// RunTestAffected runs unit tests on affected packages (or all packages when runAll is true).
-func RunTestAffected(baseRefFlag string, runAll bool) error {
+// RunTestAffectedFiltered runs unit tests on affected packages with optional +ci:requires filtering.
+func RunTestAffectedFiltered(baseRefFlag string, runAll bool, filterOpts TestFilterOptions) error {
+	if filterOpts.ExcludeDeps && filterOpts.OnlyDep != "" {
+		return fmt.Errorf("--exclude-deps and --only-dep are mutually exclusive")
+	}
+
 	fmt.Println("=== [Testing Affected Packages] ====")
 
 	if err := checkCleanWorkspace(); err != nil {
 		return err
 	}
 
-	var affected []string
-	if shared.IsFullRun(runAll) {
-		fmt.Println("--> [Full Run Mode] Nightly/Release or --all detected; testing all packages...")
-		allPkgs, err := shared.LoadModulePackagesAST(shared.FindModuleRoot())
+	root := shared.FindModuleRoot()
+	var allPkgs []shared.PackageInfo
+	if shared.IsFullRun(runAll) || filterOpts.ExcludeDeps || filterOpts.OnlyDep != "" {
+		var err error
+		allPkgs, err = shared.LoadModulePackagesAST(root)
 		if err != nil {
 			return fmt.Errorf("failed to load module packages: %w", err)
 		}
+	}
+
+	var affected []string
+	if shared.IsFullRun(runAll) {
+		fmt.Println("--> [Full Run Mode] Nightly/Release or --all detected; testing all packages...")
 		for _, p := range allPkgs {
 			affected = append(affected, p.ImportPath)
 		}
@@ -127,6 +147,7 @@ func RunTestAffected(baseRefFlag string, runAll bool) error {
 		}
 		filtered = append(filtered, p)
 	}
+	filtered = FilterPackagesByRequires(filtered, allPkgs, filterOpts)
 
 	if err := saveAffectedPackagesFile(filtered); err != nil {
 		return fmt.Errorf("failed to write affected_packages.txt: %w", err)
@@ -144,6 +165,32 @@ func RunTestAffected(baseRefFlag string, runAll bool) error {
 
 	testArgs := append([]string{"test", "-race"}, filtered...)
 	return shared.RunTestsWithReporting(testArgs, "report.xml")
+}
+
+// FilterPackagesByRequires filters package import paths based on +ci:requires metadata.
+func FilterPackagesByRequires(pkgs []string, allPkgs []shared.PackageInfo, opts TestFilterOptions) []string {
+	if !opts.ExcludeDeps && opts.OnlyDep == "" {
+		return pkgs
+	}
+	reqByPkg := make(map[string][]string, len(allPkgs))
+	for _, p := range allPkgs {
+		if len(p.Requires) > 0 {
+			reqByPkg[p.ImportPath] = p.Requires
+		}
+	}
+
+	var out []string
+	for _, pkg := range pkgs {
+		reqs := reqByPkg[pkg]
+		if opts.ExcludeDeps && len(reqs) > 0 {
+			continue
+		}
+		if opts.OnlyDep != "" && !slices.Contains(reqs, opts.OnlyDep) {
+			continue
+		}
+		out = append(out, pkg)
+	}
+	return out
 }
 
 func FindAffectedPackages(baseRef string) ([]string, error) {

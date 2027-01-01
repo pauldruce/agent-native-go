@@ -39,6 +39,7 @@ func TestComputePlan_FullRun(t *testing.T) {
 		"post-build-linux",
 		"post-build-darwin",
 		"post-build-windows",
+		"test-claude",
 	}
 	assert.Equal(t, expectedChecks, plan.RequiredChecks)
 }
@@ -254,3 +255,29 @@ func TestNewCmd_JSONFalsePrintsHumanSummary(t *testing.T) {
 	assert.Contains(t, got, "Gatekeeper Required Checks:")
 	assert.NotContains(t, got, `"is_full_run"`)
 }
+
+func TestComputeIncrementalPlan_RequiresDependencies(t *testing.T) {
+	allPkgs := []shared.PackageInfo{
+		{
+			ImportPath: "github.com/pauldruce/agent-native-go/internal/adaptors/external/matlab",
+			Requires:   []string{"matlab"},
+		},
+		{
+			ImportPath: "github.com/pauldruce/agent-native-go/internal/adaptors/external/claudecode",
+			Requires:   []string{"claude"},
+		},
+	}
+	affectedPkgs := []string{
+		"github.com/pauldruce/agent-native-go/internal/adaptors/external/matlab",
+	}
+
+	p := computeIncrementalPlan(nil, affectedPkgs, allPkgs, "github.com/pauldruce/agent-native-go", nil, false)
+	require.Len(t, p.Dependencies, 1)
+	assert.Equal(t, "matlab", p.Dependencies[0].ID)
+	assert.Equal(t, "R2025b", p.Dependencies[0].Version)
+	assert.Contains(t, p.Dependencies[0].Versions, "R2020b")
+	assert.Contains(t, p.Dependencies[0].Versions, "R2025b")
+	assert.NotContains(t, p.RequiredChecks, "test-matlab")
+	assert.NotContains(t, p.RequiredChecks, "test-claude")
+}
+

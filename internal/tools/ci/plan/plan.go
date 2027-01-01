@@ -31,9 +31,10 @@ type BuildsPlan struct {
 }
 
 type DependencyPlan struct {
-	ID          string `json:"id"`
-	DisplayName string `json:"display_name"`
-	Version     string `json:"version"`
+	ID          string   `json:"id"`
+	DisplayName string   `json:"display_name"`
+	Version     string   `json:"version"`
+	Versions    []string `json:"versions,omitempty"`
 }
 
 type Plan struct {
@@ -100,19 +101,19 @@ require execution, and defines the required checks for the gatekeeper.`,
 }
 
 func ComputePlan(opts PlanOptions) (*Plan, error) {
-	if shared.IsFullRun(opts.RunAll) {
-		return computeFullPlan(), nil
-	}
-
-	baseRef := shared.ResolveBaseRef(opts.BaseRef)
 	root := shared.FindModuleRoot()
-	modInfo, err := shared.ReadGoMod(root)
-	if err != nil {
-		return nil, fmt.Errorf("failed to read go.mod: %w", err)
-	}
 	allPkgs, err := shared.LoadModulePackagesAST(root)
 	if err != nil {
 		return nil, fmt.Errorf("failed to load repository packages: %w", err)
+	}
+	if shared.IsFullRun(opts.RunAll) {
+		return computeFullPlan(allPkgs), nil
+	}
+
+	baseRef := shared.ResolveBaseRef(opts.BaseRef)
+	modInfo, err := shared.ReadGoMod(root)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read go.mod: %w", err)
 	}
 	runtimeMains, err := shared.DiscoverRuntimeMains(root)
 	if err != nil {
@@ -143,41 +144,31 @@ func ComputePlan(opts PlanOptions) (*Plan, error) {
 	return computeIncrementalPlan(codeFiles, affectedPkgs, allPkgs, modInfo.ModulePath, runtimeMains, len(configFiles) > 0), nil
 }
 
-func computeFullPlan() *Plan {
-	var deps []DependencyPlan
-	for toolID := range dependencies.Catalog {
-		if dep, ok := resolveCatalogDependency(toolID); ok {
-			deps = append(deps, dep)
+func computeFullPlan(allPkgs []shared.PackageInfo) *Plan {
+	depsMap := make(map[string]bool)
+	for _, p := range allPkgs {
+		for _, req := range p.Requires {
+			depsMap[req] = true
 		}
 	}
-	sort.Slice(deps, func(i, j int) bool {
-		return deps[i].ID < deps[j].ID
-	})
+	deps := resolveDependencies(depsMap)
 
-	checks := []string{
-		"pre-build-linux",
-		"pre-build-darwin",
-		"pre-build-windows",
-		"build-binaries",
-		"post-build-linux",
-		"post-build-darwin",
-		"post-build-windows",
+	builds := BuildsPlan{
+		PreBuildLinux:    true,
+		PreBuildDarwin:   true,
+		PreBuildWindows:  true,
+		CompileBinaries:  true,
+		PostBuildLinux:   true,
+		PostBuildDarwin:  true,
+		PostBuildWindows: true,
 	}
 
 	return &Plan{
-		HasChanges: true,
-		IsFullRun:  true,
-		Builds: BuildsPlan{
-			PreBuildLinux:    true,
-			PreBuildDarwin:   true,
-			PreBuildWindows:  true,
-			CompileBinaries:  true,
-			PostBuildLinux:   true,
-			PostBuildDarwin:  true,
-			PostBuildWindows: true,
-		},
+		HasChanges:     true,
+		IsFullRun:      true,
+		Builds:         builds,
 		Dependencies:   deps,
-		RequiredChecks: checks,
+		RequiredChecks: buildChecksList(builds, deps),
 	}
 }
 
@@ -210,7 +201,7 @@ func computeIncrementalPlan(
 		IsFullRun:      false,
 		Builds:         builds,
 		Dependencies:   deps,
-		RequiredChecks: buildChecksList(builds),
+		RequiredChecks: buildChecksList(builds, deps),
 	}
 }
 
@@ -235,14 +226,6 @@ func collectAffectedSignals(
 	}
 
 	toolsPrefix := modPath + "/internal/tools"
-	markDep := func(imp string) {
-		if strings.Contains(imp, "matlab") {
-			depsMap["matlab"] = true
-		}
-		if strings.Contains(imp, "claudecode") || strings.Contains(imp, "vibe") {
-			depsMap["claude"] = true
-		}
-	}
 
 	for _, p := range affectedPkgs {
 		if p == toolsPrefix || strings.HasPrefix(p, toolsPrefix+"/") {
@@ -264,11 +247,8 @@ func collectAffectedSignals(
 		hasUnitTests = true
 
 		if hasPkg {
-			for _, imp := range pkgInfo.Imports {
-				markDep(imp)
-			}
-			for _, imp := range pkgInfo.TestImports {
-				markDep(imp)
+			for _, req := range pkgInfo.Requires {
+				depsMap[req] = true
 			}
 		}
 	}
@@ -288,7 +268,7 @@ func resolveDependencies(depsMap map[string]bool) []DependencyPlan {
 	return deps
 }
 
-func buildChecksList(builds BuildsPlan) []string {
+func buildChecksList(builds BuildsPlan, deps []DependencyPlan) []string {
 	var checks []string
 	if builds.PreBuildLinux {
 		checks = append(checks, "pre-build-linux")
@@ -310,6 +290,11 @@ func buildChecksList(builds BuildsPlan) []string {
 	}
 	if builds.PostBuildWindows {
 		checks = append(checks, "post-build-windows")
+	}
+	for _, dep := range deps {
+		if dep.ID == "claude" {
+			checks = append(checks, "test-"+dep.ID)
+		}
 	}
 	return checks
 }
@@ -382,13 +367,16 @@ func resolveCatalogDependency(toolID string) (DependencyPlan, bool) {
 		return DependencyPlan{}, false
 	}
 	version := "latest"
+	var versions []string
 	if len(spec.Versions) > 0 {
+		versions = append([]string(nil), spec.Versions...)
 		version = spec.Versions[len(spec.Versions)-1]
 	}
 	return DependencyPlan{
 		ID:          toolID,
 		DisplayName: spec.DisplayName,
 		Version:     version,
+		Versions:    versions,
 	}, true
 }
 

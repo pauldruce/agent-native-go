@@ -1,3 +1,4 @@
+// +ci:requires matlab
 package matlab_test
 
 import (

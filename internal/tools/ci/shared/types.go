@@ -37,5 +37,6 @@ type PackageInfo struct {
 	XTestImports  []string `json:"XTestImports"`
 	TestFiles     []string `json:"TestFiles,omitempty"`
 	Artifacts     []string `json:"Artifacts,omitempty"`
+	Requires      []string `json:"Requires,omitempty"`
 	HasWireInject bool     `json:"HasWireInject,omitempty"`
 }
